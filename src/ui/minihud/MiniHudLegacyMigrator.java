@@ -50,11 +50,15 @@ public final class MiniHudLegacyMigrator {
         if (speed != null) {
             speed.visible = showSpeed;
             speed.set(MiniHudProps.SOURCE, mach ? MiniHudProps.SRC_MACH : MiniHudProps.SRC_IAS);
-            speed.set(MiniHudProps.LABEL, mach ? "M" : (showSpeedLabel ? "SPD" : ""));
-            speed.set(MiniHudProps.TEMPLATE, mach ? "M 0.85"
-                    : (speed.get(MiniHudProps.LABEL, "SPD") + "  360"));
-            speed.set(MiniHudProps.PREVIEW, mach ? "M 0.85"
-                    : (speed.get(MiniHudProps.LABEL, "SPD") + "  360"));
+            // 旧版“速度标签”开关只控制表速模式的 SPD；Mach 的 M 始终显示。
+            // 开关未配置/关闭时表速默认不带标签。
+            String iasLabel = showSpeedLabel ? "SPD" : "";
+            String speedLabel = mach ? "M" : iasLabel;
+            String speedTemplate = speedLabel + (mach ? " 0.85" : "  360");
+            speed.set(MiniHudProps.IAS_LABEL, iasLabel);
+            speed.set(MiniHudProps.LABEL, speedLabel);
+            speed.set(MiniHudProps.TEMPLATE, speedTemplate);
+            speed.set(MiniHudProps.PREVIEW, speedTemplate);
         }
         MiniHudWidget aoaText = d.find("aoa.text");
         if (aoaText != null)

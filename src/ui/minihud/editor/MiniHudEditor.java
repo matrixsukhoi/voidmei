@@ -1334,9 +1334,6 @@ public final class MiniHudEditor {
                     : MiniHudProps.FONT_TINY.equals(fm) ? 2 : 0);
             final JComboBox<String> color = new JComboBox<>(new String[] { "正常", "自动告警", "告警色", "攻角色" });
             color.setSelectedIndex(colorIndex(w.get(MiniHudProps.COLOR, MiniHudProps.COLOR_NORMAL)));
-            final JComboBox<String> alt = new JComboBox<>(new String[] { "自动 (500m 以下雷达)", "气压", "雷达" });
-            String as = w.get(MiniHudProps.ALT_SOURCE, MiniHudProps.ALT_AUTO);
-            alt.setSelectedIndex(MiniHudProps.ALT_BARO.equals(as) ? 1 : MiniHudProps.ALT_RADAR.equals(as) ? 2 : 0);
             final JCheckBox arrow = new JCheckBox("SEP 升降箭头", w.getBool(MiniHudProps.ARROW, true));
 
             row(form, "来源", source);
@@ -1350,7 +1347,6 @@ public final class MiniHudEditor {
             row(form, "对齐", align);
             row(form, "字体", font);
             row(form, "颜色", color);
-            row(form, "高度来源", alt);
             row(form, "", arrow);
             apply[0] = () -> {
                 w.set(MiniHudProps.SOURCE, sourceKey(source.getSelectedIndex()));
@@ -1373,8 +1369,6 @@ public final class MiniHudEditor {
                 w.set(MiniHudProps.FONT, font.getSelectedIndex() == 1 ? MiniHudProps.FONT_SMALL
                         : font.getSelectedIndex() == 2 ? MiniHudProps.FONT_TINY : MiniHudProps.FONT_MAIN);
                 w.set(MiniHudProps.COLOR, colorKey(color.getSelectedIndex()));
-                w.set(MiniHudProps.ALT_SOURCE, alt.getSelectedIndex() == 1 ? MiniHudProps.ALT_BARO
-                        : alt.getSelectedIndex() == 2 ? MiniHudProps.ALT_RADAR : MiniHudProps.ALT_AUTO);
                 w.set(MiniHudProps.ARROW, arrow.isSelected() ? "1" : "0");
             };
         } else if (MiniHudProps.TYPE_BAR.equals(w.type)) {
@@ -1409,12 +1403,9 @@ public final class MiniHudEditor {
                         orient.getSelectedIndex() == 1 ? MiniHudProps.ORIENT_V : MiniHudProps.ORIENT_H);
             };
         } else if (MiniHudProps.TYPE_COMPASS.equals(w.type) || MiniHudProps.TYPE_ATTITUDE.equals(w.type)) {
-            final JComboBox<String> mode = new JComboBox<>(new String[] { "随体", "离体" });
-            mode.setSelectedIndex(MiniHudProps.MODE_INERTIAL.equals(
-                    w.get(MiniHudProps.COORDINATE_MODE, MiniHudProps.MODE_BODY)) ? 1 : 0);
-            row(form, "坐标系", mode);
-            apply[0] = () -> w.set(MiniHudProps.COORDINATE_MODE,
-                    mode.getSelectedIndex() == 1 ? MiniHudProps.MODE_INERTIAL : MiniHudProps.MODE_BODY);
+            // 随体/离体是关键设置，在 MiniHUD 设置页按组件实例调整
+            apply[0] = () -> {
+            };
         } else if (MiniHudProps.TYPE_PANEL.equals(w.type)) {
             final JTextField width = new JTextField(w.get(MiniHudProps.WIDTH_UNITS, "6"), 4);
             final JTextField height = new JTextField(w.get(MiniHudProps.HEIGHT_UNITS, "3"), 4);
@@ -1431,7 +1422,7 @@ public final class MiniHudEditor {
                 w.set(MiniHudProps.PANEL_COLOR, color.getText());
             };
         } else if (MiniHudProps.TYPE_AIRFIELD.equals(w.type)) {
-            // 机场面板没有组件级属性，只保留通用的缩放/层级可调
+            // 机场面板的关键设置（箭头/范围/告警/颜色）在 MiniHUD 设置页按组件调整
             apply[0] = () -> {
             };
         } else {

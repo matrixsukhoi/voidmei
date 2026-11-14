@@ -18,7 +18,9 @@ import prog.config.ConfigLoader.RowConfig;
 import prog.i18n.Lang;
 import prog.util.Logger;
 import prog.util.UIStateStorage;
+import ui.minihud.MiniHudDefaultLayout;
 import ui.minihud.MiniHudDocument;
+import ui.minihud.MiniHudKeySettings;
 import ui.minihud.MiniHudLayoutCodec;
 import ui.minihud.MiniHudLegacyMigrator;
 import ui.util.DialogService;
@@ -217,6 +219,8 @@ public class ConfigManager {
                 // MiniHUD 逐项开关 → 自定义布局的一次性迁移（旧行随后被模板删除）
                 if ("MiniHUD".equals(templatePanel.title)) {
                     seedMiniHudLayout(mergedPanel, userPanel);
+                    // 机场面板改走组件声明后，旧全局键要从用户面板搬进布局文档
+                    seedAirfieldSettings(mergedPanel, userPanel);
                 }
                 merged.add(mergedPanel);
             }
@@ -230,6 +234,40 @@ public class ConfigManager {
      */
     public static List<GroupConfig> mergeConfigs(List<GroupConfig> template, List<GroupConfig> user) {
         return mergeConfigs(template, user, null);
+    }
+
+    /**
+     * 机场面板旧全局键 → 布局文档里的机场组件属性。
+     * 只写非默认值；空布局时仅当旧值确实改过才物化默认布局，避免冻结所有人的默认布局。
+     */
+    private static void seedAirfieldSettings(GroupConfig target, GroupConfig legacy) {
+        if (legacy == null)
+            return;
+        java.util.function.Function<String, String> legacyValue = key -> {
+            Object v = findRowValue(legacy.rows, key);
+            return v != null ? String.valueOf(v) : null;
+        };
+
+        Object rowValue = findRowValue(target.rows, "miniHudLayout");
+        String text = rowValue != null ? String.valueOf(rowValue) : "";
+        MiniHudDocument doc = MiniHudLayoutCodec.decode(text);
+        if (doc == null && text.startsWith("V1;"))
+            doc = MiniHudLegacyMigrator.fromV1(text);
+        if (doc == null) {
+            // 坏串交给运行时自愈；只有空布局才考虑物化默认布局承接旧机场值
+            if (!text.isEmpty())
+                return;
+            if (!MiniHudKeySettings.hasNonDefaultAirfieldSettings(legacyValue))
+                return;
+            doc = MiniHudDefaultLayout.create();
+        }
+
+        if (doc.version < MiniHudDocument.VERSION) {
+            MiniHudDefaultLayout.ensureAirfieldWidget(doc);
+            doc.version = MiniHudDocument.VERSION;
+        }
+        if (MiniHudKeySettings.seedAirfieldSettings(doc, legacyValue))
+            setRowValue(target.rows, "miniHudLayout", MiniHudLayoutCodec.encode(doc));
     }
 
     /**

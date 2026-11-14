@@ -21,6 +21,8 @@ public final class MiniHudProps {
     public static final String FIELD = "field";
     public static final String TEXT = "text";
     public static final String LABEL = "label";
+    /** 表速模式下的标签偏好（SPD 或自定义）；Mach 模式始终显示 M。 */
+    public static final String IAS_LABEL = "iasLabel";
     public static final String UNIT = "unit";
     public static final String PRECISION = "precision";
     public static final String ALIGN = "align"; // L / C / R
@@ -44,6 +46,16 @@ public final class MiniHudProps {
 
     // 仪表
     public static final String COORDINATE_MODE = "coordinateMode"; // BODY / INERTIAL
+
+    // 机场面板（每个组件实例自己的配置；旧全局键由迁移写入）
+    public static final String AIRFIELD_ARROW = "airArrow"; // 1 / 0
+    public static final String AIRFIELD_RANGE = "airRange"; // 全部 / 最近
+    public static final String AIRFIELD_GRID = "airGrid"; // 1 / 0
+    public static final String AIRFIELD_WARN_KM = "airWarnKm"; // 0-50
+    public static final String AIRFIELD_FRIENDLY_COLOR = "airFriendlyColor"; // #RRGGBBAA
+    public static final String AIRFIELD_ENEMY_COLOR = "airEnemyColor"; // #RRGGBBAA
+    public static final String AIRFIELD_RANGE_ALL = "全部";
+    public static final String AIRFIELD_RANGE_NEAREST = "最近";
 
     // 背景板
     public static final String HEIGHT_UNITS = "heightUnits";

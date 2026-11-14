@@ -2,7 +2,7 @@ package ui.minihud;
 
 /**
  * 出厂默认布局：由原子组件拼成，坐标单位 = 基准行高。
- * 与旧版出厂状态一致：三个文字标签全关、右列 3.5 行高、数据区不显示襟翼文字；
+ * SPD/高度/SEP 标签默认全关；Mach 的 M 不是“标签”，始终显示。右列 3.5 行高、数据区不显示襟翼文字；
  * 演示值也复刻旧版预览（α 20、0/100、BRK/GEA）。
  */
 public final class MiniHudDefaultLayout {
@@ -11,7 +11,7 @@ public final class MiniHudDefaultLayout {
     }
 
     public static MiniHudDocument create() {
-        // 出厂默认与旧版一致：三个文字标签全关，右列按 3.5 行高布局
+        // 出厂默认：SPD/高度/SEP 标签全关（Mach 的 M 仍显示），右列按 3.5 行高布局
         return create(false);
     }
 
@@ -133,7 +133,8 @@ public final class MiniHudDefaultLayout {
         compass.visible = false;
 
         if (!labelsVisible) {
-            // 旧版三个标签全关时 rightDraw 为 3.5 行高：右列/AoA 条/机动条同步收窄
+            // SPD/高度/SEP 标签全关时 rightDraw 为 3.5 行高：右列/AoA 条/机动条同步收窄。
+            // Mach 的 M 不是标签，保持不动；表速模式才清标签。
             if (!MiniHudProps.SRC_MACH.equals(speed.get(MiniHudProps.SOURCE, ""))) {
                 speed.set(MiniHudProps.LABEL, "");
                 speed.set(MiniHudProps.TEMPLATE, "  360");

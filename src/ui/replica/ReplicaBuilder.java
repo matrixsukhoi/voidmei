@@ -39,7 +39,7 @@ public class ReplicaBuilder {
     private static boolean dismissingPopups = false;
 
     /**
-     * 只读帮助行：左侧功能名 + 右侧问号，悬浮显示原有 desc/desc-img。
+     * 只读帮助行：左侧功能名，悬浮显示原有 desc/desc-img。
      * 不绑定配置，只用于面板内的功能说明列表。
      */
     public static WebPanel createHelpItem(String labelText, String tooltip, String tooltipImg) {
@@ -128,6 +128,15 @@ public class ReplicaBuilder {
      */
     public static WebPanel createSpinnerItem(String labelText, double value, double min, double max, double step,
             String tooltip, String tooltipImg) {
+        return createSpinnerItem(labelText, value, min, max, step, tooltip, tooltipImg, null);
+    }
+
+    /**
+     * Creates a spinner row: [Label] ... [Spinner] [Unit]
+     * 不画滑条，只有数字输入+上下按钮。
+     */
+    public static WebPanel createSpinnerItem(String labelText, double value, double min, double max, double step,
+            String tooltip, String tooltipImg, String unit) {
         WebPanel panel = new WebPanel(new BorderLayout(5, 0));
         style.decorateControlPanel(panel);
         panel.setBorder(BorderFactory.createEmptyBorder(4, 5, 4, 5));
@@ -145,10 +154,21 @@ public class ReplicaBuilder {
         spinner.setPreferredSize(new Dimension(80, 26));
         spinner.setDrawFocus(false);
 
-        panel.add(spinner, BorderLayout.EAST);
+        if (unit != null && !unit.isEmpty()) {
+            WebPanel right = new WebPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 3, 0));
+            right.setOpaque(false);
+            right.add(spinner);
+            WebLabel unitLabel = new WebLabel(unit);
+            style.decorateLabel(unitLabel);
+            right.add(unitLabel);
+            panel.add(right, BorderLayout.EAST);
+        } else {
+            panel.add(spinner, BorderLayout.EAST);
+        }
 
         // Critical: Enable ResponsiveGrid alignment
         panel.putClientProperty("alignLabel", label);
+        panel.putClientProperty("spinner", spinner);
 
         return panel;
     }

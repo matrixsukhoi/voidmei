@@ -30,6 +30,7 @@ public class RowRendererRegistry {
         renderers.put("INFO", new InfoRowRenderer());
         renderers.put("HELP", new HelpRowRenderer());
         renderers.put("HIDDEN", new HiddenRowRenderer());
+        renderers.put("MINIHUD_KEY_SETTINGS", new MiniHudKeySettingsRowRenderer());
         // Note: HEADER is handled specially in the layout loop, not as a renderer
     }
 

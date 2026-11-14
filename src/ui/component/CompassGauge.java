@@ -31,9 +31,9 @@ public class CompassGauge extends AbstractHUDComponent {
     private String lineCompass;
     private String lineLoc;
 
-    // Coordinate system mode (logic inverted to match AttitudeIndicatorGauge):
-    //   false (config OFF, default) = 离体/Inertial: pointer rotates, North fixed at top
-    //   true  (config ON)           = 随体/Body-fixed: aircraft fixed at top, North rotates
+    // Coordinate system mode (semantics match AttitudeIndicatorGauge):
+    //   false (default) = 随体/Body-fixed: aircraft fixed at top, North rotates
+    //   true            = 离体/Inertial: North fixed at top, pointer rotates
     private boolean inertialMode = false;
 
     // Pre-allocated arrays for triangle drawing (zero-GC)
@@ -71,9 +71,8 @@ public class CompassGauge extends AbstractHUDComponent {
 
     /**
      * Sets the coordinate system mode for the compass.
-     * Note: Logic is inverted to match AttitudeIndicatorGauge behavior.
-     * @param inertial false (default) = 离体/Inertial mode: pointer rotates to show heading, North fixed at top;
-     *                 true = 随体/Body-fixed mode: aircraft symbol fixed at top, North triangle rotates
+     * @param inertial false (default) = 随体/Body-fixed: aircraft symbol fixed at top, North triangle rotates;
+     *                 true = 离体/Inertial: pointer rotates to show heading, North fixed at top
      */
     public void setInertialMode(boolean inertial) {
         this.inertialMode = inertial;
@@ -113,13 +112,12 @@ public class CompassGauge extends AbstractHUDComponent {
         int centerY = y + r;
 
         // Layer 1 (bottom): Draw North triangle first
-        // Logic inverted to match AttitudeIndicatorGauge behavior
         if (inertialMode) {
-            // Config ON: Body-fixed mode - rotating North triangle
-            drawNorthTriangle(g2d, centerX, centerY, r, -compassRads);
-        } else {
-            // Config OFF: Inertial mode - fixed North triangle at 12 o'clock
+            // 离体：北向固定
             drawNorthTriangle(g2d, centerX, centerY, r, 0);
+        } else {
+            // 随体：北向三角随机头旋转
+            drawNorthTriangle(g2d, centerX, centerY, r, -compassRads);
         }
 
         // Layer 2: Draw the compass circle
@@ -132,22 +130,8 @@ public class CompassGauge extends AbstractHUDComponent {
         g2d.drawOval(x, y, r + r, r + r);
 
         // Layer 3 (top): Draw heading pointer or aircraft line
-        // Logic inverted to match AttitudeIndicatorGauge behavior
         if (inertialMode) {
-            // Config ON: Body-fixed mode - aircraft symbol fixed at 12 o'clock
-            int fixedTipY = centerY - (int) (0.618 * r);
-            int fixedEndY = centerY - (int) (1.3 * r);
-
-            g2d.setStroke(outBs);
-            g2d.setColor(Application.colorShadeShape);
-            g2d.drawLine(centerX, fixedTipY, centerX, fixedEndY);
-
-            g2d.setStroke(inBs);
-            g2d.setColor(Application.colorNum);
-            g2d.drawLine(centerX, fixedTipY, centerX, fixedEndY);
-
-        } else {
-            // Config OFF: Inertial mode - pointer rotates to show heading
+            // 离体：指针随航向旋转
             int tipX = centerX + (int) (0.618 * r * Math.sin(compassRads));
             int tipY = centerY - (int) (0.618 * r * Math.cos(compassRads));
             int endX = centerX + compassDx;
@@ -160,6 +144,19 @@ public class CompassGauge extends AbstractHUDComponent {
             g2d.setStroke(inBs);
             g2d.setColor(Application.colorNum);
             g2d.drawLine(tipX, tipY, endX, endY);
+
+        } else {
+            // 随体：飞机符号固定在 12 点
+            int fixedTipY = centerY - (int) (0.618 * r);
+            int fixedEndY = centerY - (int) (1.3 * r);
+
+            g2d.setStroke(outBs);
+            g2d.setColor(Application.colorShadeShape);
+            g2d.drawLine(centerX, fixedTipY, centerX, fixedEndY);
+
+            g2d.setStroke(inBs);
+            g2d.setColor(Application.colorNum);
+            g2d.drawLine(centerX, fixedTipY, centerX, fixedEndY);
         }
 
         // Draw text labels (same for both modes)

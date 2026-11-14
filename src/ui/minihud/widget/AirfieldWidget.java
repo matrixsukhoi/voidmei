@@ -1,5 +1,6 @@
 package ui.minihud.widget;
 
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.util.Collections;
@@ -7,9 +8,11 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import parser.Airfield;
+import prog.util.ColorHelper;
 import ui.component.HUDComponent;
 import ui.minihud.MiniHudAirfieldPanel;
 import ui.minihud.MiniHudPreviewData;
+import ui.minihud.MiniHudProps;
 import ui.minihud.WidgetBuildContext;
 import ui.overlay.model.HUDData;
 
@@ -29,13 +32,27 @@ public final class AirfieldWidget implements HUDComponent {
         this.id = c.widget.id;
         this.source = c.airfields;
         this.preview = c.preview;
+        // 机场配置跟着组件实例走；旧全局键由 ConfigManager 一次性迁入
         panel.configure(c.ctx,
-                c.settings.isMiniHudAirfieldArrow(),
-                c.settings.isMiniHudAirfieldShowAll(),
-                c.settings.isMiniHudAirfieldShowGrid(),
-                c.settings.getMiniHudAirfieldFriendlyColor(),
-                c.settings.getMiniHudAirfieldEnemyColor(),
-                c.settings.getMiniHudAirfieldWarnKm());
+                c.widget.getBool(MiniHudProps.AIRFIELD_ARROW, true),
+                !MiniHudProps.AIRFIELD_RANGE_NEAREST.equals(
+                        c.widget.get(MiniHudProps.AIRFIELD_RANGE, MiniHudProps.AIRFIELD_RANGE_ALL)),
+                c.widget.getBool(MiniHudProps.AIRFIELD_GRID, true),
+                ColorHelper.parseColor(
+                        c.widget.get(MiniHudProps.AIRFIELD_FRIENDLY_COLOR, "#1BFF80F0"),
+                        new Color(27, 255, 128, 240)),
+                ColorHelper.parseColor(
+                        c.widget.get(MiniHudProps.AIRFIELD_ENEMY_COLOR, "#FF4444F0"),
+                        new Color(255, 68, 68, 240)),
+                parseWarn(c.widget.get(MiniHudProps.AIRFIELD_WARN_KM, "5")));
+    }
+
+    private static double parseWarn(String value) {
+        try {
+            return Math.max(0, Math.min(50, Double.parseDouble(value.trim())));
+        } catch (Exception e) {
+            return 5;
+        }
     }
 
     @Override

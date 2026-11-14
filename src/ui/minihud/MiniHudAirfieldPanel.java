@@ -74,8 +74,7 @@ public final class MiniHudAirfieldPanel {
     private int arrowGap;
 
     /** 面板外观/行为配置；字体/行高随 MiniHUD 配置刷新。 */
-    public void configure(MinimalHUDContext ctx, boolean showArrow, boolean showAll, boolean showGrid,
-            Color friendlyColor, Color enemyColor, double warnDistanceKm) {
+    public void configure(MinimalHUDContext ctx, boolean showArrow, boolean showAll, boolean showGrid, Color friendlyColor, Color enemyColor, double warnDistanceKm) {
         if (ctx == null)
             return;
         this.font = ctx.drawFontSmall;
