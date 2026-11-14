@@ -1,6 +1,5 @@
 package prog;
 
-import prog.i18n.Lang;
 import prog.audio.VoiceWarning;
 import prog.util.HttpHelper;
 import prog.fm.FMManager;
@@ -8,15 +7,12 @@ import prog.fm.FMManager;
 import java.awt.Color;
 import java.awt.Font;
 
-import parser.FlightAnalyzer;
-import parser.FlightLog;
+import prog.recording.FlightRecorder;
 import ui.StatusBar;
 import ui.overlay.ControlSurfacesOverlay;
 import ui.overlay.AttitudeOverlay;
 import ui.overlay.CrosshairOverlay;
 import ui.overlay.MiniHUDOverlay;
-import ui.overlay.DrawFrame;
-import ui.overlay.DrawFrameSimpl;
 import ui.overlay.EngineControlOverlay;
 import ui.overlay.PowerInfoOverlay;
 import ui.overlay.GearFlapsOverlay;
@@ -42,7 +38,8 @@ public class Controller {
 	/** Generation counter for detecting stale preview callbacks */
 	private final AtomicLong previewGeneration = new AtomicLong(0);
 
-	public boolean logon = false;
+	/** 飞行记录器（游戏模式生命周期内存在；是否真正记录由 flightRecording 控制）。 */
+	public volatile FlightRecorder recorder;
 
 	// P2 清理: Blkx/loadedFMName/identifiedFMName/failedFMName 等九个 FM 状态字段
 	// 已由 prog.fm.FMManager 单一真相源取代——issue #55 死循环的根源清除
@@ -67,8 +64,6 @@ public class Controller {
 	StatusBar SB;
 	public MainForm M;
 	public OtherService O;
-	FlightLog Log;
-	DrawFrame dF;
 	FlapsControl flc;
 
 	public OverlayManager overlayManager;
@@ -291,7 +286,7 @@ public class Controller {
 			S.clear();
 			// P4: 会话结束——清除 FMManager 识别目标（刻意保留已加载句柄，重进同机型时
 			// identify 走"句柄已在"分支秒开）；同时清会话机型记忆，重进游戏由 openpad
-			// 重建 FlightLog，首轮 onAircraftChanged 只记名不换日志
+			// 重建 FlightRecorder，首轮 onAircraftChanged 只记名不换记录
 			FMManager.getInstance().clearTarget();
 			sessionAircraftType = null;
 			State = ControllerState.INIT;
@@ -307,11 +302,12 @@ public class Controller {
 	 * 重启整个生命周期（销毁全部 overlay → 下轮 changeS3 重建）"。
 	 *
 	 * <p>overlay 全部保留（HUD 无闪断）；FM 句柄由轮询侧 FMManager.identify 异步切换
-	 * （加载期间 HUD 用旧 FM 平滑过渡，READY 后 FM_CHANGED 驱动刷新）。本方法只做收尾：
-	 * FlightLog 关旧开新（复用 closepad）+ 会话变量重置（resetvaria，不从旧机继承）。
+	 * （加载期间 HUD 用旧 FM 平滑过渡，READY 后 FM_CHANGED 驱动刷新）。本方法只做
+	 * 会话变量重置（resetvaria，不从旧机继承）；飞行记录的换机分段由 FlightRecorder
+	 * 在地图轮询里按机型自行收尾/开新。
 	 *
 	 * <p>由 Service.processPollingCycle 每轮调用（~10Hz），幂等：机型未变直接返回；
-	 * 会话首机只记名不切换。调用线程为 Service 轮询线程，与读 c.Log 的线程一致，无竞态。
+	 * 会话首机只记名不切换。
 	 *
 	 * @param newType 新机型名（sIndic.type，Service 已 update 完，即当前真实机型）
 	 */
@@ -321,7 +317,7 @@ public class Controller {
 		// 幂等守卫：同机型零成本返回（Service 轮询高频调用）
 		if (newType.equals(sessionAircraftType))
 			return;
-		// null = 会话首机：openpad 已按当前机型建好 FlightLog，此处只记名，不做任何切换
+		// null = 会话首机：openpad 已建好 FlightRecorder，此处只记名，不做任何切换
 		boolean isSwitch = sessionAircraftType != null;
 		sessionAircraftType = newType;
 		if (!isSwitch)
@@ -329,29 +325,6 @@ public class Controller {
 
 		prog.util.Logger.info("Controller",
 				"Aircraft type changed to: " + newType + ". Lightweight FM swap (no Controller restart).");
-
-		if (Boolean.parseBoolean(configService.getConfig("enableLogging"))) {
-			// 关掉上一机遗留的爬升曲线窗口（复用 openpad 对旧 dF 的清理方式）
-			if (dF != null) {
-				dF.doit = false;
-				dF = null;
-			}
-			// FlightLog 关旧开新 —— 收尾逻辑复用 closepad：保存通知 + 爬升档数≥1 弹 DrawFrame
-			if (Log != null) {
-				ui.util.Toast.show(Lang.cSavelog + Log.fileName + Lang.cPlsopen);
-				// fA 可能为 null（旧机全程未触发高度分析），防护避免 NPE 中断换机流程
-				if (Log.fA != null && Log.fA.curaltStage - Log.fA.initaltStage >= 1) {
-					dF = new DrawFrame();
-					showdrawFrame(Log.fA);
-				}
-				Log.close();
-				Log = null;
-			}
-			// 按新机型新建：FlightLog.init 内部用 s.sIndic.type 命名 records/<TYPE>_日期.csv
-			Log = new FlightLog();
-			Log.init(this, S, configService);
-			logon = true;
-		}
 
 		// 会话变量重置：燃油/能量累计等不从旧机继承（与加油检测共用同一入口）。
 		// 此刻新 FM 可能仍在异步加载（resetEngLoad 有 hasFM 守卫），新句柄 READY 后
@@ -385,18 +358,12 @@ public class Controller {
 		// Open all registered overlays via OverlayManager
 		overlayManager.openAll();
 
-		// Special case: FlightLog (has notification and special init)
-		if (Boolean.parseBoolean(configService.getConfig("enableLogging"))) {
-			if (dF != null) {
-				dF.doit = false;
-				dF = null;
-			}
-			ui.util.Toast.show(Lang.cStartlog);
-			Log = new FlightLog();
-			// 使用 configService 作为 ConfigProvider，而不是 Controller (this)
-			Log.init(this, S, configService);
-			logon = true;
-		}
+		// 飞行记录器：始终创建，是否真正记录由 FlightRecorder 每轮读取 flightRecording 决定
+		// （这样设置里中途开关也能即时生效，不需要重进对局）
+		if (recorder != null)
+			recorder.close();
+		prog.recording.RecordStore.cleanupTemp();
+		recorder = new FlightRecorder(S, configService);
 
 		// UI Thread (always runs)
 		uT = new UIThread(this);
@@ -422,15 +389,10 @@ public class Controller {
 		// Close all managed overlays via OverlayManager
 		overlayManager.closeAll();
 
-		// Special case: FlightLog (has notification and DrawFrame logic)
-		if (Boolean.parseBoolean(configService.getConfig("enableLogging")) && (Log != null)) {
-			ui.util.Toast.show(Lang.cSavelog + Log.fileName + Lang.cPlsopen);
-			if (Log.fA.curaltStage - Log.fA.initaltStage >= 1) {
-				dF = new DrawFrame();
-				showdrawFrame(Log.fA);
-			}
-			Log.close();
-			Log = null;
+		// 飞行记录收尾（写盘失败只记日志，不影响退出流程）
+		if (recorder != null) {
+			recorder.close();
+			recorder = null;
 		}
 
 		// UI Thread
@@ -782,15 +744,6 @@ public class Controller {
 					"showFlapLimits", "showControlEffectiveness", "showNitro", "showHeatRecovery",
 					"showMaxLiftLoad", "showInertia", "showLift", "showDrag",
 					"showNoFlapsWing", "showFullFlapsWing", "showFuselage", "showFin", "showStab");
-
-		// thrustdFS - requires enableFMPrint AND isJet
-		overlayManager.registerWithStrategy("thrustdFS",
-				() -> new DrawFrameSimpl(),
-				overlay -> ((DrawFrameSimpl) overlay).init(this),
-				overlay -> ((DrawFrameSimpl) overlay).initPreview(this),
-				overlay -> ((DrawFrameSimpl) overlay).reinitConfig(),
-				true,
-				ActivationStrategy.config("enableFMPrint").and(ActivationStrategy.jetOnly()));
 	}
 
 	public void initDynamicOverlays() {
@@ -811,12 +764,17 @@ public class Controller {
 
 			// 根据当前状态选择清理路径
 			if (S != null) {
-				// 游戏模式：使用closepad()完整清理（包含FocusMonitor、FlightLog等）
+				// 游戏模式：使用closepad()完整清理（包含FocusMonitor、FlightRecorder等）
 				closepad();
 			} else {
 				// 预览模式：只需关闭overlay
 				overlayManager.closeAll();
 			}
+		}
+		// 兜底：非 PREVIEW 状态也保证记录收尾（幂等）
+		if (recorder != null) {
+			recorder.close();
+			recorder = null;
 		}
 
 		// 2. 取消事件订阅（防止重启时重复处理）
@@ -965,25 +923,6 @@ public class Controller {
 	}
 
 	// saveconfig() already replaced in delegation block
-
-	public void showdrawFrame(FlightAnalyzer fA) {
-		dF.init(this, fA);
-	}
-
-	public void writeDown() {
-
-		if (logon) {
-			if (Log.doit == false) {
-				Log.doit = true;
-				// Log1.start();
-
-			} else {
-				Log.doit = true;
-				Application.debugPrint("线程同步错误");
-			}
-			// Application.debugPrint(Log.doit);
-		}
-	}
 
 	// P2: loadFMData(String) 已整体移除——解析迁移至 FMLoader，调度/负缓存/FM_CHANGED
 	// 广播由 FMManager 承担（差异点见 FMLoader 类注释）

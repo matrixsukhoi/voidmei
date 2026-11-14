@@ -110,7 +110,7 @@ public class TestFMAllBoundaries {
 			String name = f.getName();
 			Blkx b;
 			try {
-				// 生产路径等价构造: doLoad=true 全量解析 (DrawFrame 等直读场景同款)
+				// 生产路径等价构造: doLoad=true 全量解析（与 FMLoader 一致）
 				b = new Blkx(f.getPath(), name);
 			} catch (Throwable t) {
 				// 构造器加固后承诺不抛; 真机数据出现异常即护栏失效

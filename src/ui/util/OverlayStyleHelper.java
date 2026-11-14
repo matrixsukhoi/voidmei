@@ -10,8 +10,8 @@ import prog.config.OverlaySettings;
  * Extracted from repeated patterns across multiple overlay classes.
  *
  * <p>This helper consolidates the ~400 lines of duplicate styling code
- * found in AttitudeOverlay, ControlSurfacesOverlay, MiniHUDOverlay,
- * GearFlapsOverlay, DrawFrame, and DrawFrameSimpl.
+ * found in AttitudeOverlay, ControlSurfacesOverlay, MiniHUDOverlay
+ * and GearFlapsOverlay.
  */
 public final class OverlayStyleHelper {
 

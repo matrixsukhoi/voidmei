@@ -39,7 +39,7 @@ public class AlwaysOnTopCoordinator {
 
     /**
      * 失焦隐藏前本来就可见的窗口。
-     * 获焦恢复时只能唤醒这些窗口，否则会把用户主动关闭的拆包面板/曲线窗也短暂显示出来。
+     * 获焦恢复时只能唤醒这些窗口，否则会把用户主动关闭的拆包面板也短暂显示出来。
      */
     private final CopyOnWriteArrayList<WeakReference<Window>> previouslyVisibleOverlays =
             new CopyOnWriteArrayList<>();
@@ -232,7 +232,7 @@ public class AlwaysOnTopCoordinator {
             return;
         }
         overlaysHidden = false;
-        // 只恢复失焦前可见的窗口；用户主动关闭的拆包面板/曲线窗保持隐藏
+        // 只恢复失焦前可见的窗口；用户主动关闭的拆包面板保持隐藏
         int restored = 0;
         for (WeakReference<Window> ref : previouslyVisibleOverlays) {
             Window w = ref.get();

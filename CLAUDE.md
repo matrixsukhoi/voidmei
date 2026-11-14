@@ -27,6 +27,12 @@ Java 8 Swing 遥测悬浮窗（War Thunder HUD overlay）。轮询游戏本地 H
 
 **严格 Java 8**（1.8.x）：EXE 由 launch4j 强制 `maxVersion: 1.8.999`；JVM flags `-Dsun.java2d.uiScale=1 -Xms64m -Xmx320m`（见 voidmeil4j.xml）。
 
+## 依赖策略
+
+- **不再强制零依赖**（2026-11-14 用户拍板）：有成熟库优先用库，避免手写解析/协议实现。
+- 现有 8111 手写 JSON 解析（`State`/`Indicators`/`MapObj`/`MapInfo`/`.wpr` meta）计划全量迁移到标准 JSON 库；这是本特性之后的**独立任务**，迁移前新代码优先用库，不要继续扩展手写解析。
+- 新增依赖放 `dep/`（`build.py` 的 classpath 与 dist 已自动包含），注意 Java 8 兼容、GPL 兼容和分发包体积。
+
 ## 构建命令
 
 统一入口 `python script/build.py`（Python 3.8+ 标准库，Windows/Linux/CI 行为一致）。版本号由 `VOIDMEI_VERSION` 环境变量注入（CI 从 git tag 提取，本地缺省 `dev`）。
@@ -51,7 +57,14 @@ python3 script/mock_8111.py serve --port 8111 --scenario s5_missing_fm
 # FM 端到端回归 (起 mock + 应用跑 N 秒 + 日志断言 A1~A6)
 python script/build.py test e2e          # 两场景 (s2/s5) 各 20 秒; 8111 被占自动跳过
 bash script/e2e_fm.sh --scenario s5_missing_fm --duration 120   # 单场景长跑 (慢, 不进 test all)
+
+# 8111 全流程抓包（独立工具，不依赖 VoidMei；含无数据时段）
+python script/capture_flow_8111.py --out build/flow_8111.jsonl.gz --port 8111
+# 回放抓包（先完全退出游戏，回放占用 8111/9222；时间轴从第一个请求开始）
+python script/replay_8111.py --capture build/flow_8111.jsonl.gz
 ```
+
+`capture_flow_8111.py` 独立轮询 8111：`/state`/`/indicators` 20Hz，`/map_obj.json`/`/map_info.json` 2Hz，`/map.img` 每张地图一次；每行 JSONL `{"t":ms,"ep":"/state","port":8111,"ok":true,"body":"..."}`，请求失败/8111 不可用记 `ok:false`，`/map.img` 用 `b64`。回放端对 `ok:false` 直接断开连接，从而还原“没有 8111 数据”的时段；同一端点在两次抓包之间沿用上一条响应。
 
 ## 目录职责（单一来源架构）
 
@@ -116,7 +129,7 @@ python script/build.py fmdata-upload
 ### 包一览（src/）
 
 - **`prog/`** 内核：`Launcher`（GPU 兼容 JVM 属性，须在 AWT 加载前设置）→ `Application` → `Controller`（生命周期/overlay 协调）→ `Service`（HTTP 轮询+计算后台线程，最大文件）；`OverlayManager`（overlay 可见性，方法须 synchronized）；`AlwaysOnTopCoordinator`（单例 z-order/对话框协调，WeakReference）；`FocusMonitor`（游戏失焦自动隐藏，复用 Service 轮询）；`fm/`（FM 单一真相源：`FMManager` 单例 identify/负缓存/FM_CHANGED 广播，`dataUpdated()` 供热替换后清负缓存强制重载；`FMLoader` 项目内唯一 `new Blkx` 点，全程 catch(Throwable)→READY/MISSING/CORRUPT；`FMDataUpdater` FM 数据在线自动更新一条链（检查→下载→sha256→解压→rename 替换→`dataUpdated()` 生效，`-Dvoidmei.fmdata.update=force/off` 开发与 e2e 用）；`FMHandle` 不可变句柄；`FMDataPaths` 路径唯一来源）；`config/`、`audio/`、`util/`、`hotkey/`、`i18n/`、`model/`、`event/`（`UIStateBus`/`FlightDataBus`）
-- **`parser/`** 数据摄取：`State`/`Indicators`（8111 JSON）、`Blkx`（FM .blk 解析）、`FlightAnalyzer`、`FlightLog` 等
+- **`parser/`** 数据摄取：`State`/`Indicators`（8111 JSON）、`Blkx`（FM .blk 解析）、`record/`（`.wpr` 飞行记录容器 + ACMI/CSV 导出）等
 - **`ui/`** 界面：`MainForm`（设置窗）、`overlay/`（各 HUD overlay：MiniHUD 与准星已拆为独立窗 + `logic/HUDCalculator` + `model/HUDData`）、`minihud/`（MiniHUD 自由画布布局与编辑器）、`layout/`（ui_layout.cfg 动态生成设置面板 + 17 种 renderer）、`component/`（HUD 原子部件）、`base/`（`DraggableOverlay`/`FieldOverlay`）、`model/`（`TelemetrySource` 等）、`replica/`、`util/`、`window/comparison/`（飞机对比）
 
 ### 数据流
@@ -130,6 +143,18 @@ python script/build.py fmdata-upload
 - **HUDData 预计算**：计算在 Service 线程完成，EDT 只消费 `event.getHudData()`；overlay 内 dirty check（值变才重绘）
 - **FM 加载**：Service 每轮 `identify(sIndic.type)`（同目标零成本），计算取 `FMManager.current()` 快照；无 FM 时相关指标按 0/上次值/MAX_VALUE 降级，UI 配合 visible-when 隐藏。**EDT 上不允许 new Blkx / FMLoader.load**（R3 规则）
 - **引擎类型过滤**：Service 按引擎类型将无关指标置 0（喷气：进气压/水温；活塞：推力），配合隐藏逻辑
+
+### 飞行记录（v1.588+）
+
+- **生命周期**：`Controller.openpad()` 创建 `prog.recording.FlightRecorder`；`Service` 地图轮询（约 2Hz）调 `onMapTick`。只有 `playerLive && !playerDeadOnMap && 坐标有效 && map_info.grid_size>0` 的帧才写入；连续无效 4 个轮询（约 2 秒）收尾，换机型立即收尾并开新。**一个连续在场周期 = 一个 `.wpr`**（死亡/退局收尾，重生开新）。
+- **默认开启**：配置键 `flightRecording`（不是旧的 `enableLogging`，旧键在模板合并时消失）。记录期间只写内存，收尾一次编码落盘；`FlightRecorder` 静态 shutdown hook 覆盖托盘/主窗 `System.exit`，但 `taskkill /F` 仍会丢当前未收尾的一份（这是已知边界）。
+- **格式**：`.wpr` v2 与 wp8f 完全互通（`WPR1` + meta JSON + 组 0 CSV + `/map.img` 底图）。43 列的表头/小数位定义在 `parser/record/RecordFrame`，改列必须同步 wp8f 规范。**组 0 只记玩家**，不记录其他飞机。
+- **地图尺度坑**：`.wpr` meta 的 `width_m/height_m` 用 `map_max-map_min`（wp8f 铺底图口径）；VoidMei 导出 ACMI/CSV 的距离用额外字段 `grid_size_x/grid_size_y`（真机物理米数）。两者真机不相等，**不要混用**；wp8f 的 serde 会忽略额外字段。
+- **底图**：`MapImageCache` 异步拉 `/map.img`（`OneShotHttp.getBytes`，支持 Content-Length/chunked）；拉不到就写无底图记录，不影响轨迹。底图只在记录开始/收尾各尝试一次，失败 30 秒内不重试。
+- **导出**：设置页「飞行记录 → 选择记录下拉 + 导出记录」（下拉按修改时间从新到旧，默认最新一条；可选 records/ 下任意 `.wpr`），支持 TacView ACMI 2.2、TacView Real-life CSV、FlatCSV。ACMI/CSV 的 Time 都按首帧归零（ACMI 用秒、TacView CSV 用带 3 位小数的秒）；零点经纬度可配，8111 没有真实经纬度，导出的是局部坐标。**不做回放 UI**——用 TacView 或 wp8f 控制台看。
+- **哨兵值**：`aviahorizon_*`/`compass`/`radio_altitude` 等字段缺失是 -65535，`FlightRecorder` 统一按 0 记录；无姿态仪机型回放姿态为 0，但轨迹/高度仍正确。死亡回放期 `playerLive` 可能仍为 true，靠 `playerDeadOnMap` 收口。
+- **旧功能已删除**：`FlightLog`/`FlightAnalyzer`/`DrawFrame`/`DrawFrameSimpl` 及 `records/*.csv`、爬升/滚转/过载分析图全部移除。不要重新引入父子/曲线窗。
+- **已做离线端到端验证（2026-11-14 jf_17 全流程抓包，74s）**：`capture_flow_8111.py` 抓包 → `replay_8111.py` 回放 → 真实 `OneShotHttp`/`State`/`Indicators`/`MapInfo`/`MapObj` + `FlightRecorder` 无 GUI 驱动。菜单/坦克/无数据/阵亡期不写帧；阵亡 ~2s 收尾、重生开新；94 帧的 x/y、高度、IAS/TAS、姿态、舵面、油门、燃油等与抓包逐字段一致；`.wpr` 内嵌 1024×1024 底图与抓包字节一致；ACMI/CSV/FlatCSV 导出正确。真机 App 的 `calculate()` FM 派生列未完全覆盖（本地 `jf_17` 物理 FM 解析 NPE）。
 
 ### 线程与窗口规则
 
@@ -147,7 +172,7 @@ python script/build.py fmdata-upload
 |------|------|
 | GPU 兼容 | `Launcher`（无 AWT import）在 AWT 加载**前**设 `sun.java2d.*` 属性关硬件加速；状态存 `gpu_compat.properties`（必须早于 ui_layout.cfg 可读，故独立文件）；`gpuCompatibilityMode` 配置键在 SwitchRowRenderer 有特殊处理 |
 | DPI 缩放 | `DPIHelper` 经 `GraphicsConfiguration.getDefaultTransform()` 探测，暴露 `Application.dpiScale`（2.0=200%）与 `logicalWidth/Height`；字体/尺寸计算一律乘 dpiScale，屏幕定位用 logical 尺寸不用 `Toolkit.getScreenSize()`（那是物理像素） |
-| 失焦自动隐藏 | **默认开启**（`autoHideOnFocusLoss`）。`FocusMonitor`(200ms 节流)+`FocusDetector`（Windows: PowerShell 查 `aces` 进程；Linux: xdotool；macOS: AppleScript）；无新线程。**overlay 的 run 循环和热键 toggle 必须尊重 `AlwaysOnTopCoordinator.isOverlaysHidden()`**：BaseOverlay 每 200ms 会 `setVisible(true)` 复活自己，P 键的 FM 拆包面板因此会在失焦隐藏后又被唤出；游戏态 `isPreview` 例外。**`showAllOverlays()` 只能恢复失焦前本来就可见的窗口**（coordinator 用 `previouslyVisibleOverlays` 记录），不能无差别 `setVisible(true)`，否则用户关掉的 FM 拆包面板/曲线窗会在 Alt+Tab 回游戏时闪现一下 |
+| 失焦自动隐藏 | **默认开启**（`autoHideOnFocusLoss`）。`FocusMonitor`(200ms 节流)+`FocusDetector`（Windows: PowerShell 查 `aces` 进程；Linux: xdotool；macOS: AppleScript）；无新线程。**overlay 的 run 循环和热键 toggle 必须尊重 `AlwaysOnTopCoordinator.isOverlaysHidden()`**：BaseOverlay 每 200ms 会 `setVisible(true)` 复活自己，P 键的 FM 拆包面板因此会在失焦隐藏后又被唤出；游戏态 `isPreview` 例外。**`showAllOverlays()` 只能恢复失焦前本来就可见的窗口**（coordinator 用 `previouslyVisibleOverlays` 记录），不能无差别 `setVisible(true)`，否则用户关掉的 FM 拆包面板会在 Alt+Tab 回游戏时闪现一下 |
 | 网络代理 | **代理只作用于 HttpURLConnection（GitHub 更新检查/FM 数据下载），绝不全局生效**。`Launcher` 设 `http(s).proxyHost/Port`，来源优先级 `-D` > `HTTPS_PROXY/HTTP_PROXY` 环境变量（仅终端启动可见，GUI 双击无 shell 环境）> Windows 系统代理注册表（`SystemProxyResolver` 读 `HKCU\...\Internet Settings`，Clash/v2rayN 写这里；支持 `host:port` 与协议列表两种 ProxyServer 形式）。**禁止设 `java.net.useSystemProxies=true`**（1.586 线上回归根因）：JDK 8 裸 Socket（`SocksSocketImpl.connect`）每个连接都查 ProxySelector，系统代理为 `host:port` 简写时 JDK 原生实现把它当 SOCKS 返回 → 连 `127.0.0.1:8111` 都进代理隧道；系统代理分支不检查默认 nonProxyHosts，ProxyOverride 又只做字符串前缀匹配（`127.*` 匹配不到 `127.0.0.1`，只有 `localhost` 命中）。8111 的裸 Socket 一律 `new Socket(Proxy.NO_PROXY)`（OneShotHttp/OtherService/fmCmd），本地流量永不经过代理。**不做端口扫描探测**（用户拍板）：只开本地端口没开系统代理的工具属于用户侧开关没开，不代猜 |
 
 ### 工具类去向（禁止自写）

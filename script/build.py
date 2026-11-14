@@ -599,7 +599,7 @@ def cmd_fmdata():
 
     # wt_ext_cli 解包 (仅 flightmodels 子树, 数秒完成)
     # --format BlkText: 输出 "名字:类型 = 值" 文本格式; --blk_extension blkx: 程序主加载路径
-    # (Controller/DrawFrame) 硬编码查找 .blkx 扩展名, 缺省的 .blk 不兼容
+    # 生产加载路径硬编码查找 .blkx 扩展名, 缺省的 .blk 不兼容
     # --folder: 只解 vromfs 内的 gamedata/flightmodels 子树, 实际输出到
     # <output>/aces.vromfs.bin_u/gamedata/flightmodels
     log("wt_ext_cli 解包 flightmodels 子树 ...")

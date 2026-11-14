@@ -18,6 +18,7 @@ public class RowRendererRegistry {
         renderers.put("SWITCH_INV", new SwitchInvRowRenderer());
         renderers.put("FILELIST", new FileListRowRenderer());
         renderers.put("FMLIST", new FMListRowRenderer());
+        renderers.put("RECORDLIST", new RecordListRowRenderer());
         renderers.put("HOTKEY", new HotkeyRowRenderer());
         renderers.put("COLOR", new ColorRowRenderer());
         renderers.put("BUTTON", new ButtonRowRenderer());

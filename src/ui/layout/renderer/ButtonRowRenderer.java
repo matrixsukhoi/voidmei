@@ -12,8 +12,10 @@ import prog.Application;
 import prog.config.ConfigLoader;
 import prog.config.ConfigLoader.RowConfig;
 import prog.i18n.Lang;
+import prog.recording.RecordStore;
 import ui.replica.ReplicaBuilder;
 import ui.util.DialogService;
+import ui.window.record.RecordExportDialog;
 
 public class ButtonRowRenderer implements RowRenderer {
 
@@ -183,6 +185,43 @@ public class ButtonRowRenderer implements RowRenderer {
             p.add(btn);
             p.add(info);
             return p;
+        }
+
+        // 飞行记录：打开目录 / 选择任意 .wpr 导出（无回放界面，导出后用 TacView 查看）
+        if ("openRecordDir".equals(row.property)) {
+            btn.addActionListener(e -> {
+                ReplicaBuilder.disposeAllPopovers();
+                try {
+                    java.io.File dir = RecordStore.recordsDir();
+                    if (!dir.exists())
+                        dir.mkdirs();
+                    if (!java.awt.Desktop.isDesktopSupported()
+                            || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                        DialogService.showMessageDialog(p, "当前系统不支持打开文件夹，请手动打开:\n" + dir.getAbsolutePath(),
+                                "飞行记录", com.alee.laf.optionpane.WebOptionPane.INFORMATION_MESSAGE);
+                        return;
+                    }
+                    java.awt.Desktop.getDesktop().open(dir);
+                } catch (Exception ex) {
+                    DialogService.showMessageDialog(p, "打开记录目录失败:\n" + ex.getMessage(),
+                            "飞行记录", com.alee.laf.optionpane.WebOptionPane.ERROR_MESSAGE);
+                }
+            });
+        }
+
+        if ("exportRecord".equals(row.property)) {
+            btn.addActionListener(e -> {
+                ReplicaBuilder.disposeAllPopovers();
+                java.awt.Window parent = javax.swing.SwingUtilities.getWindowAncestor(p);
+                String lat = ctx.getStringFromConfigService("recordOriginLat", "55.7558");
+                String lon = ctx.getStringFromConfigService("recordOriginLon", "37.6173");
+                String name = ctx.getStringFromConfigService("selectedRecord", "");
+                // 下拉框未选/记录已删时回退到最新一条；都没有则在弹窗里提示
+                File wpr = RecordStore.resolveRecord(name);
+                if (wpr == null)
+                    wpr = RecordStore.latestRecord();
+                RecordExportDialog.show(parent, wpr, lat, lon);
+            });
         }
 
         if (row.fgColor != null) {

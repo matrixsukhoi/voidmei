@@ -8,7 +8,6 @@ import prog.util.ExceptionHelper;
 
 import parser.Airfield;
 import parser.Blkx.engineLoad;
-import parser.FlightLog;
 import parser.PlayerResupplyDetector;
 import prog.fm.FMHandle;
 import prog.fm.FMManager;
@@ -246,6 +245,11 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 	public boolean isPlayerLive() {
 		return playerLive;
+	}
+
+	/** 当前实际使用的 8111/9222 地址（端口翻转后跟着变），供底图等低频请求复用。 */
+	public java.net.SocketAddress getActiveDest() {
+		return portOcupied ? Application.requestDestBkp : Application.requestDest;
 	}
 
 	/** 阵亡/观战/不在图上（由 map_obj 判定）；语音告警等消费方用。 */
@@ -1879,13 +1883,6 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 					// 焦点监控（内部有200ms节流）
 					focusMonitor.tick();
-
-					// 记录
-					if (c.logon) {
-						FlightLog tempLog = c.Log;
-						if (tempLog != null)
-							tempLog.logTick();
-					}
 				}
 				long diffTime1 = currentTimeMs - lastMapPollTimeMs;
 				if (diffTime1 >= 10 * freq) {
@@ -1908,6 +1905,10 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 					boolean playerDead = MapObj.isPlayerDead(httpClient.strMapObj, loc);
 					playerDeadOnMap = playerDead;
 					MapObj.getPlayerDir(httpClient.strMapObj, dir);
+					// 飞行记录：记录频率 = 地图轮询频率（坐标只在这时更新）
+					prog.recording.FlightRecorder rec = c != null ? c.recorder : null;
+					if (rec != null)
+						rec.onMapTick(playerDead, mapinfo);
 					if (playerLive && !playerDead) {
 						List<MapObj.AirfieldRaw> raws = MapObj.parseAirfields(httpClient.strMapObj);
 						airfields = MapObj.resolveAirfields(raws, loc, mapinfo);

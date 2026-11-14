@@ -10,6 +10,31 @@ class zb {
 public class MapInfo {
 	private static final java.util.regex.Pattern GRID_SIZE_PATTERN = java.util.regex.Pattern
 			.compile("\"grid_size\"\\s*:\\s*\\[\\s*(-?[\\d.eE+-]+)\\s*,\\s*(-?[\\d.eE+-]+)\\s*\\]");
+	/** 地图代数：飞行记录底图缓存用它区分同尺寸的不同地图。 */
+	private static final java.util.regex.Pattern MAP_GENERATION_PATTERN = java.util.regex.Pattern
+			.compile("\"map_generation\"\\s*:\\s*(-?\\d+)");
+	// 二元素数组统一用正则解析：老 getMapInfoParserArray 按固定空格位移，遇到紧凑 JSON 会错位。
+	// TODO: 8111 JSON 解析全量迁移到标准库后删除这段手写解析（见根 CLAUDE.md「依赖策略」）。
+	private static final java.util.regex.Pattern GRID_STEPS_PATTERN = pairPattern("grid_steps");
+	private static final java.util.regex.Pattern GRID_ZERO_PATTERN = pairPattern("grid_zero");
+	private static final java.util.regex.Pattern MAP_MAX_PATTERN = pairPattern("map_max");
+	private static final java.util.regex.Pattern MAP_MIN_PATTERN = pairPattern("map_min");
+
+	private static java.util.regex.Pattern pairPattern(String key) {
+		return java.util.regex.Pattern.compile("\"" + key
+				+ "\"\\s*:\\s*\\[\\s*(-?[\\d.eE+-]+)\\s*,\\s*(-?[\\d.eE+-]+)\\s*\\]");
+	}
+
+	private static double[] parsePair(java.util.regex.Pattern p, String text) {
+		java.util.regex.Matcher m = p.matcher(text);
+		if (!m.find())
+			return null;
+		try {
+			return new double[] { Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2)) };
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
 	String s;
 	public double grid_stepsX;
 	public double grid_stepsY;
@@ -88,18 +113,45 @@ public class MapInfo {
 			grid_sizeX = Double.parseDouble(gs.group(1));
 			grid_sizeY = Double.parseDouble(gs.group(2));
 		}
-		tp = getMapInfoParserArray("grid_steps");
-		grid_stepsX = tp.x;
-		grid_stepsY = tp.y;
-		tp = getMapInfoParserArray("grid_zero");
-		grid_zeroX = tp.x;
-		grid_zeroY = tp.y;
-		tp = getMapInfoParserArray("map_max");
-		map_maxX = tp.x;
-		map_maxY = tp.y;
-		tp = getMapInfoParserArray("map_min");
-		map_minX = tp.x;
-		map_minY = tp.y;
+		java.util.regex.Matcher mg = MAP_GENERATION_PATTERN.matcher(s);
+		if (mg.find()) {
+			try {
+				map_generation = Integer.parseInt(mg.group(1));
+			} catch (NumberFormatException e) {
+				map_generation = 0;
+			}
+		}
+		double[] v = parsePair(GRID_STEPS_PATTERN, s);
+		if (v == null) {
+			tp = getMapInfoParserArray("grid_steps");
+			v = new double[] { tp.x, tp.y };
+		}
+		grid_stepsX = v[0];
+		grid_stepsY = v[1];
+
+		v = parsePair(GRID_ZERO_PATTERN, s);
+		if (v == null) {
+			tp = getMapInfoParserArray("grid_zero");
+			v = new double[] { tp.x, tp.y };
+		}
+		grid_zeroX = v[0];
+		grid_zeroY = v[1];
+
+		v = parsePair(MAP_MAX_PATTERN, s);
+		if (v == null) {
+			tp = getMapInfoParserArray("map_max");
+			v = new double[] { tp.x, tp.y };
+		}
+		map_maxX = v[0];
+		map_maxY = v[1];
+
+		v = parsePair(MAP_MIN_PATTERN, s);
+		if (v == null) {
+			tp = getMapInfoParserArray("map_min");
+			v = new double[] { tp.x, tp.y };
+		}
+		map_minX = v[0];
+		map_minY = v[1];
 		cmapmaxsizeX = map_maxX - map_minX;
 		cmapmaxsizeY = map_maxY - map_minY;
 		inGameOffset = ((grid_zeroY - grid_zeroX) - (map_maxX + map_maxY)) / (grid_stepsX + grid_stepsY);

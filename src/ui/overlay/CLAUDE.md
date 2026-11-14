@@ -11,7 +11,7 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
   └─ AttitudeOverlay / EngineControlOverlay / ControlSurfacesOverlay (自绘)
 ```
 
-另有：`DrawFrame`/`DrawFrameSimpl`（FM 曲线可视化）、`MinimalHUDContext`（MiniHUD 不可变配置快照）、`logic/HUDCalculator`（纯计算）、`model/HUDData`、`SituationAware`。
+另有：`MinimalHUDContext`（MiniHUD 不可变配置快照）、`logic/HUDCalculator`（纯计算）、`model/HUDData`、`SituationAware`。
 
 ## 生命周期契约
 
@@ -50,10 +50,6 @@ paint/draw 零分配（Color/Font 缓存）；模板宽度防抖；脏检查。�
 
 字体/尺寸乘 `Application.dpiScale`（在 `reinitConfig()` 里做，预览同步生效）；屏幕定位用 `Application.logicalWidth/Height`（逻辑像素），不用 `Toolkit.getScreenSize()`（物理像素）；MiniHUD 经 `MinimalHUDContext.create()` 自动级联缩放；`BaseOverlay` 的 scaleFactor 已含 DPI。100%/200% 两档都要验证。
 
-## DrawFrame / DrawFrameSimpl
-
-特殊初始化：`DrawFrame.init(Controller, FlightAnalyzer)`（爬升记录后多曲线）；`DrawFrameSimpl.init(Controller)`（透明推力曲线 overlay）。需要 Controller 引用取 FM/Service；配置写经 `xc.getConfigProvider().setConfig()`。同样必须在 dispose 里注销 AlwaysOnTopCoordinator。
-
 ## 常见坑
 
 | 症状 | 原因 |
@@ -65,5 +61,5 @@ paint/draw 零分配（Color/Font 缓存）；模板宽度防抖；脏检查。�
 | 预览 NPE | initPreview 没有 Service，未用演示数据 |
 | 卡顿掉帧 | paint 分配对象 / 未脏检查 |
 | 失焦隐藏后按 P/FM 热键又冒出来 | BaseOverlay.run 每 200ms `setVisible(true)` 复活窗口；`isVisibleNow()` 和热键 toggle 都要检查 `AlwaysOnTopCoordinator.isOverlaysHidden()` |
-| Alt+Tab 回游戏时已关闭的面板/曲线窗闪一下 | `showAllOverlays()` 无差别 `setVisible(true)`；coordinator 只应恢复失焦前本来可见的窗口 |
+| Alt+Tab 回游戏时已关闭的面板闪一下 | `showAllOverlays()` 无差别 `setVisible(true)`；coordinator 只应恢复失焦前本来可见的窗口 |
 | 高分屏过大过小 | 未乘 dpiScale / 用了物理像素 |

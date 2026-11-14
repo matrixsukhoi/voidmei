@@ -1,6 +1,14 @@
 # Parser 模块
 
-数据摄取层：8111 遥测 JSON（`State`/`Indicators`）、FM 文件（`Blkx`）、派生计算（`FlightAnalyzer`）、飞行记录（`FlightLog`）、地图/HUD 消息（`MapInfo`/`MapObj`/`HudMsg`）。
+数据摄取层：8111 遥测 JSON（`State`/`Indicators`）、FM 文件（`Blkx`）、地图/HUD 消息（`MapInfo`/`MapObj`/`HudMsg`）、飞行记录容器与导出（`record/`）。
+
+## 飞行记录（record/）
+
+- `RecordFrame`：`.wpr` v2 的一行（43 个数值列 + time_ns/type），表头/小数位是文件格式的一部分，必须与 wp8f 规范一致。
+- `WprCodec`：容器编解码（`WPR1` + meta JSON + 组 0 CSV + 底图）；解码校验魔数/版本/段长度，坏文件抛 `IllegalArgumentException`。
+- `RecordMeta`：meta 字段；`width_m/height_m` 是 `map_max-map_min`（wp8f 底图口径），`grid_size_x/y` 是 VoidMei 追加的物理米数（wp8f 忽略）。
+- `RecordExporter`：`.wpr` → ACMI 2.2 / TacView CSV / FlatCSV；ACMI/CSV 的 Time 按首帧归零，pitch 取负（ACMI 抬头为正）。
+- 记录采集/生命周期在 `prog.recording.FlightRecorder`（不在本包），地图尺度与哨兵值坑见根 `CLAUDE.md` 的「飞行记录」节。
 
 > FM 加载编排不在本包——统一走 `prog.fm.FMLoader`（项目内唯一 `new Blkx` 的地方）。
 
@@ -27,7 +35,7 @@
 ## 地图机场解析（v1.587+）
 
 - `MapObj.parseAirfields` 用正则扫 `/map_obj.json` 的 `"type":"airfield"` 对象，取跑道两端 `sx/sy/ex/ey`、`color[]`/`color`、`blink`；坐标支持科学计数法，缺字段的对象跳过。
-- `MapObj.resolveAirfields` 换算米制：`(坐标差) × MapInfo.grid_size`。**grid_size 才是物理米数**，不是 `cmapmaxsize`（map_max-map_min）；真机快照 `grid_size=(57584,64194)` 而 `cmapmaxsize=(65536,65536)`。`MapInfo.update` 用容错正则单独解析 `grid_size`。
+- `MapObj.resolveAirfields` 换算米制：`(坐标差) × MapInfo.grid_size`。**grid_size 才是物理米数**，不是 `cmapmaxsize`（map_max-map_min）；真机快照 `grid_size=(57584,64194)` 而 `cmapmaxsize=(65536,65536)`。`MapInfo.update` 用容错正则解析 `grid_size/grid_steps/grid_zero/map_max/map_min/map_generation`（紧凑 JSON 也不会错位；老的按固定空格位移的 `getMapInfoParserArray` 只作正则失败兜底）。
 - 敌我判定跟随旧版罗盘机场指示：`blink != 0 || (R>100 && R>B)` 为敌方；其余友方。
 - `Airfield` 额外携带 `bearingDeg`（世界方位，0=北顺时针；箭头方向 = bearing - 当前航向）和 `mapGrid`（与玩家 mapGrid 同一套 `mapStage/inGameOffset` 公式）。
 - 玩家 loc 未解析到（保持 0,0）或 grid_size 未就绪时返回空列表；`Service.resetvaria()` 会清空机场列表并重置 grid_size，换图后由 playerLive / map poll 重新拉取。

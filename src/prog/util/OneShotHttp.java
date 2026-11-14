@@ -21,8 +21,9 @@ import java.nio.charset.StandardCharsets;
  * <p>TIME_WAIT 归零的关键: 读完 body 后等服务器的 FIN 再关闭 (被动方不产生
  * TIME_WAIT, TCP 的 240 秒等待期由先关的另一方承担——真机上是游戏进程)。
  *
- * <p>契约: 成功返回 body (UTF-8, 可能为空串); 失败/超时/协议不支持返回 null,
- * 不抛异常。无状态, 线程安全。
+ * <p>契约: 成功返回 body (UTF-8, 可能为空串); 失败/超时/头截断/超限返回 null,
+ * 不抛异常。支持 Content-Length、chunked 与读到 EOF 三种 body 边界。
+ * 无状态, 线程安全。
  */
 public class OneShotHttp {
 	/** 连接超时: 回环 RST 即刻返回, 此值只兜防火墙/半开类挂起 */
@@ -39,10 +40,20 @@ public class OneShotHttp {
 	 *
 	 * @param path 请求路径 (如 "/state")
 	 * @param dest 目标地址
-	 * @return body 字符串; 失败/超时/不支持 (chunked) 返回 null。
+	 * @return body 字符串; 失败/超时/协议错误返回 null。
 	 *         不校验状态码——404 等 body 原样交解析层 (与旧行为一致, 解析层 valid 判空兜底)
 	 */
 	public static String get(String path, SocketAddress dest) {
+		byte[] body = getBytes(path, dest);
+		return body == null ? null : new String(body, StandardCharsets.UTF_8);
+	}
+
+	/**
+	 * 二进制版本 (地图底图 `/map.img` 用)。边界条件与 {@link #get} 完全一致。
+	 *
+	 * @return body 字节; 失败/超时/头截断/超过 {@link #MAX_BODY_BYTES} 返回 null
+	 */
+	public static byte[] getBytes(String path, SocketAddress dest) {
 		Socket s = null;
 		try {
 			// Proxy.NO_PROXY: 裸 Socket 默认会查 ProxySelector, 系统代理开启时 8111 会被当 SOCKS 目标
@@ -78,11 +89,15 @@ public class OneShotHttp {
 					chunked = true;
 				}
 			}
-			if (!headerComplete || chunked)
-				return null; // 头截断/超长或 chunked: 遥测服务器固定 Content-Length, 视为不支持
+			if (!headerComplete)
+				return null; // 头截断/超长
 
 			byte[] body;
-			if (contentLength >= 0) {
+			if (chunked) {
+				body = readChunked(in); // 地图底图可能是 chunked 编码; 超限/格式错返回 null
+				if (body == null)
+					return null;
+			} else if (contentLength >= 0) {
 				if (contentLength > MAX_BODY_BYTES)
 					return null;
 				body = new byte[(int) contentLength];
@@ -99,11 +114,44 @@ public class OneShotHttp {
 				if (body == null)
 					return null; // 无 CL 超限: 失败, 不许截断 body 当成功
 			}
-			return new String(body, StandardCharsets.UTF_8);
+			return body;
 		} catch (IOException | RuntimeException ex) {
 			return null; // RuntimeException 含垃圾 Content-Length 的 NumberFormatException
 		} finally {
 			ExceptionHelper.closeQuietly(s);
+		}
+	}
+
+	/** 解 chunked body: 逐块读十六进制长度 + 数据 + CRLF, 直到 0 块; 超限/畸形返回 null。 */
+	private static byte[] readChunked(InputStream in) throws IOException {
+		ByteArrayOutputStream bos = new ByteArrayOutputStream(4096);
+		while (true) {
+			String sizeLine = readHeaderLine(in);
+			if (sizeLine == null)
+				return null;
+			int semi = sizeLine.indexOf(';');
+			if (semi >= 0)
+				sizeLine = sizeLine.substring(0, semi);
+			int size;
+			try {
+				size = Integer.parseInt(sizeLine.trim(), 16);
+			} catch (NumberFormatException e) {
+				return null;
+			}
+			if (size < 0 || bos.size() + (long) size > MAX_BODY_BYTES)
+				return null;
+			if (size == 0) {
+				// 末尾 trailer 头(通常为空行); 读到空行为止
+				String trailer;
+				while ((trailer = readHeaderLine(in)) != null && !trailer.isEmpty()) {
+					// 忽略 trailer
+				}
+				return bos.toByteArray();
+			}
+			byte[] chunk = new byte[size];
+			new DataInputStream(in).readFully(chunk);
+			bos.write(chunk, 0, size);
+			readHeaderLine(in); // 块尾 CRLF
 		}
 	}
 
