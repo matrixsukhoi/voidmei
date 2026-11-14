@@ -51,15 +51,8 @@ public class ReplicaBuilder {
         style.decorateLabel(label);
         applyStylizedTooltip(label, tooltip, tooltipImg);
         panel.add(label, BorderLayout.WEST);
-
-        WebLabel hint = new WebLabel("?");
-        hint.setFont(PinkStyle.FONT_NORMAL.deriveFont(Font.BOLD));
-        hint.setForeground(PinkStyle.COLOR_PRIMARY);
-        applyStylizedTooltip(hint, tooltip, tooltipImg);
-        panel.add(hint, BorderLayout.EAST);
-
-        // 与其它行一致：ResponsiveGrid 用它对齐标签列
-        panel.putClientProperty("alignLabel", label);
+        // 帮助行只有文字、没有需要对齐的控件，不能挂 alignLabel：
+        // 网格在 layout 时会回写标签首选尺寸，只有标签的行会形成尺寸反馈振荡
         return panel;
     }
 

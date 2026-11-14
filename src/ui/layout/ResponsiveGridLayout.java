@@ -284,15 +284,16 @@ public class ResponsiveGridLayout implements LayoutManager {
                     Object lbl = ((javax.swing.JComponent) comp).getClientProperty("alignLabel");
                     if (lbl instanceof WebLabel) {
                         WebLabel wLbl = (WebLabel) lbl;
-                        // Set the size
-                        wLbl.setPreferredSize(new Dimension(maxLabelW[col], wLbl.getHeight()));
-                        // We might need to invalidate the comp to ensure it re-lays out internally
-                        // before we setBounds?
-                        // Actually setBounds triggers validation usually or painting.
-                        // But since we are inside layoutContainer, modifying preferences might requires
-                        // a re-validation
-                        // of the child.
-                        comp.validate();
+                        // 只强制宽度对齐；高度必须用 UI 的自然首选高度，不能用当前 getHeight()
+                        // （布局早期高度为 0/变化中，回写首选高度会形成“布局→改首选尺寸→再布局”的振荡）
+                        Dimension uiPref = wLbl.getUI() != null
+                                ? wLbl.getUI().getPreferredSize(wLbl)
+                                : wLbl.getPreferredSize();
+                        Dimension wanted = new Dimension(maxLabelW[col], Math.max(1, uiPref.height));
+                        if (!wanted.equals(wLbl.getPreferredSize())) {
+                            wLbl.setPreferredSize(wanted);
+                            comp.validate();
+                        }
                     }
                 }
             }
