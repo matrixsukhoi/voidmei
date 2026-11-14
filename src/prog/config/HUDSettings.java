@@ -32,9 +32,6 @@ public interface HUDSettings extends OverlaySettings {
 
     // === MiniHUD 自定义布局 ===
 
-    /** 总内容开关（迁移时复制旧 drawHUDtext）。 */
-    boolean isMiniHudContentVisible();
-
     /** 布局文档紧凑串；空串表示使用出厂默认布局。 */
     String getMiniHudLayout();
 

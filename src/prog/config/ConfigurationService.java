@@ -686,15 +686,6 @@ public class ConfigurationService implements ConfigProvider {
         }
 
         @Override
-        public boolean isMiniHudContentVisible() {
-            ConfigLoader.GroupConfig gc = getGroupConfig();
-            if (gc != null && findRowRecursive(gc.rows, "miniHudContentVisible") == null) {
-                return getBool("drawHUDtext", true);
-            }
-            return getBool("miniHudContentVisible", true);
-        }
-
-        @Override
         public String getMiniHudLayout() {
             String s = getString("miniHudLayout", "");
             return s != null ? s : "";

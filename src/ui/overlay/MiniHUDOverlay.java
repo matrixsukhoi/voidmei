@@ -54,7 +54,6 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
     private MiniHudDocument doc;
     private MiniHudScene scene;
     private MiniHudEditor editor;
-    private boolean contentVisible = true;
     private boolean editorEditing;
     private boolean settingsLayoutDebug;
 
@@ -236,10 +235,9 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
     }
 
     private void buildScene() {
-        contentVisible = hudSettings.isMiniHudContentVisible();
         settingsLayoutDebug = hudSettings.getBool("enableLayoutDebug", false);
         scene = MiniHudSceneBuilder.build(doc, ctx, hudSettings, hudSettings.getMiniHudFieldCatalog(),
-                service == null, service, contentVisible,
+                service == null, service,
                 service != null ? () -> service.airfields : null);
         applyLayoutDebug();
     }
@@ -446,7 +444,7 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
             comp.onDataUpdate(data);
         // 配置字段：EDT 上直接读 TelemetrySource（FlightInfo/FieldOverlay 同款先例）
         scene.updateFieldData(service);
-        scene.updateDynamicVisibility(data, contentVisible);
+        scene.updateDynamicVisibility(data);
         // 机场列表/行宽变化等首选尺寸变化时重新适配窗口
         if (scene.syncPreferredSizes())
             layoutAndFit();

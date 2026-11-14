@@ -304,12 +304,6 @@ public class ConfigManager {
                 legacyValues.put(key, String.valueOf(v));
         }
 
-        // 总内容开关：新键存在则复制旧 drawHUDtext
-        Object draw = findRowValue(legacy.rows, "drawHUDtext");
-        if (draw != null && findRowValue(target.rows, "miniHudContentVisible") != null) {
-            setRowValue(target.rows, "miniHudContentVisible", Boolean.parseBoolean(String.valueOf(draw)));
-        }
-
         if (legacyValues.isEmpty()) {
             // 清掉无法识别的旧布局串，运行时回退默认布局（自愈）
             if (effective != null && !String.valueOf(effective).isEmpty())

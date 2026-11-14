@@ -39,16 +39,14 @@ public final class MiniHudScene {
     public final List<TextWidget> textWidgets = new ArrayList<>();
     public final List<BarWidget> barWidgets = new ArrayList<>();
 
-    private final boolean masterVisible;
     private final List<Runtime> ordered = new ArrayList<>();
     private int offsetX;
     private int offsetY;
     private boolean debug;
 
-    MiniHudScene(MiniHudDocument doc, MinimalHUDContext baseCtx, boolean masterVisible) {
+    MiniHudScene(MiniHudDocument doc, MinimalHUDContext baseCtx) {
         this.doc = doc;
         this.baseCtx = baseCtx;
-        this.masterVisible = masterVisible;
     }
 
     public Runtime runtime(String id) {
@@ -97,10 +95,6 @@ public final class MiniHudScene {
         return debug;
     }
 
-    public boolean isMasterVisible() {
-        return masterVisible;
-    }
-
     /** 组件在自身矩形左侧额外绘制的最大像素（速度条读数），用于窗口左 padding。 */
     public int getMaxDrawPadLeft() {
         int max = 0;
@@ -112,7 +106,7 @@ public final class MiniHudScene {
     }
 
     public boolean isEffectivelyVisible(Runtime r) {
-        return masterVisible && r.widget.visible && r.component.isVisible();
+        return r.widget.visible && r.component.isVisible();
     }
 
     /** 内容包围盒（像素，未加窗口 offset）。 */
@@ -181,10 +175,10 @@ public final class MiniHudScene {
         return hiddenHit;
     }
 
-    /** 动态可见性：总开关 + 条目开关 + 无襟翼机隐藏襟翼角条。 */
-    public void updateDynamicVisibility(HUDData data, boolean master) {
+    /** 动态可见性：条目开关 + 无襟翼机隐藏襟翼角条。 */
+    public void updateDynamicVisibility(HUDData data) {
         for (Runtime r : runtimes) {
-            boolean v = master && r.widget.visible;
+            boolean v = r.widget.visible;
             if (v && MiniHudProps.TYPE_BAR.equals(r.widget.type)
                     && MiniHudProps.BAR_FLAP_ANGLE.equals(r.widget.get(MiniHudProps.BAR_SOURCE, ""))
                     && data != null && !data.hasFlaps)

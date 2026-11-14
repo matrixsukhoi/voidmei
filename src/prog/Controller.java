@@ -667,7 +667,7 @@ public class Controller {
 				overlay -> ((MiniHUDOverlay) overlay).reinitConfig(),
 				false)
 				.withInterest("crosshairScale", "miniHUD", "enableLayoutDebug",
-						"miniHudLayout", "miniHudContentVisible", "MonoNumFont");
+						"miniHudLayout", "MonoNumFont");
 
 		// CrosshairOverlay - 独立准星, 与 MiniHUD 平级; 配置面板「准星」
 		overlayManager.registerWithPreview("displayCrosshair",

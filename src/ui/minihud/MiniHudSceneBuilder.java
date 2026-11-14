@@ -24,24 +24,19 @@ public final class MiniHudSceneBuilder {
     }
 
     public static MiniHudScene build(MiniHudDocument doc, MinimalHUDContext baseCtx, HUDSettings settings,
-            MiniHudFieldCatalog catalog, boolean preview, TelemetrySource source, boolean masterVisible) {
-        return build(doc, baseCtx, settings, catalog, preview, source, masterVisible, null);
-    }
-
-    public static MiniHudScene build(MiniHudDocument doc, MinimalHUDContext baseCtx, HUDSettings settings,
-            MiniHudFieldCatalog catalog, boolean preview, TelemetrySource source, boolean masterVisible,
+            MiniHudFieldCatalog catalog, boolean preview, TelemetrySource source,
             Supplier<List<Airfield>> airfields) {
         MiniHudWidgets.registerDefaults();
         doc.validate();
 
         Supplier<List<Airfield>> airfieldSource = preview ? () -> PREVIEW_AIRFIELDS : airfields;
-        MiniHudScene scene = new MiniHudScene(doc, baseCtx, masterVisible);
+        MiniHudScene scene = new MiniHudScene(doc, baseCtx);
         for (MiniHudWidget w : doc.widgets) {
             MinimalHUDContext ctx = baseCtx.withScale(w.scale);
             WidgetBuildContext wc = new WidgetBuildContext(ctx, settings, w, preview, source, catalog,
                     airfieldSource);
             HUDComponent comp = MiniHudWidgets.create(wc);
-            comp.setVisible(masterVisible && w.visible);
+            comp.setVisible(w.visible);
             MiniHudScene.Runtime rt = new MiniHudScene.Runtime(w, comp);
             scene.runtimes.add(rt);
             scene.byId.put(w.id, rt);
