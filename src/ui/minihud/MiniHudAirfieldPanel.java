@@ -65,6 +65,7 @@ public final class MiniHudAirfieldPanel {
 
     private boolean showArrow = true;
     private boolean showAll = true;
+    private int maxCount;
     private boolean showGrid = true;
     private Color friendlyColor = DEFAULT_FRIENDLY;
     private Color enemyColor = DEFAULT_ENEMY;
@@ -74,7 +75,8 @@ public final class MiniHudAirfieldPanel {
     private int arrowGap;
 
     /** 面板外观/行为配置；字体/行高随 MiniHUD 配置刷新。 */
-    public void configure(MinimalHUDContext ctx, boolean showArrow, boolean showAll, boolean showGrid, Color friendlyColor, Color enemyColor, double warnDistanceKm) {
+    public void configure(MinimalHUDContext ctx, boolean showArrow, boolean showAll, int maxCount,
+            boolean showGrid, Color friendlyColor, Color enemyColor, double warnDistanceKm) {
         if (ctx == null)
             return;
         this.font = ctx.drawFontSmall;
@@ -83,6 +85,7 @@ public final class MiniHudAirfieldPanel {
         this.arrowStroke = ctx.strokeThin;
         this.showArrow = showArrow;
         this.showAll = showAll;
+        this.maxCount = Math.max(0, maxCount);
         this.showGrid = showGrid;
         this.friendlyColor = friendlyColor != null ? friendlyColor : DEFAULT_FRIENDLY;
         this.enemyColor = enemyColor != null ? enemyColor : DEFAULT_ENEMY;
@@ -122,8 +125,11 @@ public final class MiniHudAirfieldPanel {
                     filtered.add(a);
             }
             Collections.sort(filtered, Comparator.comparingDouble(a -> a.distanceMeters));
-            if (!showAll && filtered.size() > 1)
+            if (!showAll && filtered.size() > 1) {
                 filtered = filtered.subList(0, 1);
+            } else if (maxCount > 0 && filtered.size() > maxCount) {
+                filtered = filtered.subList(0, maxCount);
+            }
             for (Airfield a : filtered) {
                 StringBuilder sb = new StringBuilder(PREFIX);
                 if (a.distanceMeters >= 1000.0)

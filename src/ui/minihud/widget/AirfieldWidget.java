@@ -37,6 +37,7 @@ public final class AirfieldWidget implements HUDComponent {
                 c.widget.getBool(MiniHudProps.AIRFIELD_ARROW, true),
                 !MiniHudProps.AIRFIELD_RANGE_NEAREST.equals(
                         c.widget.get(MiniHudProps.AIRFIELD_RANGE, MiniHudProps.AIRFIELD_RANGE_ALL)),
+                parseMaxCount(c.widget.get(MiniHudProps.AIRFIELD_MAX_COUNT, MiniHudProps.AIRFIELD_RANGE_ALL)),
                 c.widget.getBool(MiniHudProps.AIRFIELD_GRID, true),
                 ColorHelper.parseColor(
                         c.widget.get(MiniHudProps.AIRFIELD_FRIENDLY_COLOR, "#1BFF80F0"),
@@ -45,6 +46,16 @@ public final class AirfieldWidget implements HUDComponent {
                         c.widget.get(MiniHudProps.AIRFIELD_ENEMY_COLOR, "#FF4444F0"),
                         new Color(255, 68, 68, 240)),
                 parseWarn(c.widget.get(MiniHudProps.AIRFIELD_WARN_KM, "5")));
+    }
+
+    private static int parseMaxCount(String value) {
+        if (value == null || value.isEmpty() || MiniHudProps.AIRFIELD_RANGE_ALL.equals(value))
+            return 0;
+        try {
+            return Math.max(0, Math.min(10, Integer.parseInt(value.trim())));
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     private static double parseWarn(String value) {

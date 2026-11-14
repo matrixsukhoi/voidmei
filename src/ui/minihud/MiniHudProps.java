@@ -50,6 +50,7 @@ public final class MiniHudProps {
     // 机场面板（每个组件实例自己的配置；旧全局键由迁移写入）
     public static final String AIRFIELD_ARROW = "airArrow"; // 1 / 0
     public static final String AIRFIELD_RANGE = "airRange"; // 全部 / 最近
+    public static final String AIRFIELD_MAX_COUNT = "airMaxCount"; // 全部 / 1-10
     public static final String AIRFIELD_GRID = "airGrid"; // 1 / 0
     public static final String AIRFIELD_WARN_KM = "airWarnKm"; // 0-50
     public static final String AIRFIELD_FRIENDLY_COLOR = "airFriendlyColor"; // #RRGGBBAA

@@ -105,6 +105,11 @@ public final class MiniHudKeySettings {
             MiniHudProps.AIRFIELD_RANGE, "miniHudAirfieldRange", MiniHudProps.AIRFIELD_RANGE_ALL,
             new String[] { MiniHudProps.AIRFIELD_RANGE_ALL, MiniHudProps.AIRFIELD_RANGE_NEAREST });
 
+    public static final Setting AIRFIELD_MAX_COUNT = propCombo(
+            "airfieldMaxCount", "最大显示数量", "最多显示最近 N 个机场；全部表示不限制",
+            MiniHudProps.AIRFIELD_MAX_COUNT, null, MiniHudProps.AIRFIELD_RANGE_ALL,
+            maxCountOptions());
+
     public static final Setting AIRFIELD_GRID = propSwitch(
             "airfieldGrid", "显示地图区域", "在距离后显示机场所在的地图网格，如 C4",
             MiniHudProps.AIRFIELD_GRID, "miniHudAirfieldShowGrid", true);
@@ -125,7 +130,7 @@ public final class MiniHudKeySettings {
     private static final List<Setting> ALT_SETTINGS = Collections.singletonList(ALT_SOURCE);
     private static final List<Setting> COORDINATE_SETTINGS = Collections.singletonList(COORDINATE_MODE);
     private static final List<Setting> AIRFIELD_SETTINGS = Collections.unmodifiableList(Arrays.asList(
-            AIRFIELD_ARROW, AIRFIELD_RANGE, AIRFIELD_GRID,
+            AIRFIELD_ARROW, AIRFIELD_RANGE, AIRFIELD_MAX_COUNT, AIRFIELD_GRID,
             AIRFIELD_WARN_KM, AIRFIELD_FRIENDLY_COLOR, AIRFIELD_ENEMY_COLOR));
 
     /** 组件当前需要展示的关键设置；按类型和当前来源静态判断。 */
@@ -239,6 +244,14 @@ public final class MiniHudKeySettings {
                 min, max, unit,
                 w -> Integer.toString(clamp(parseInt(w.get(prop, Integer.toString(def)), def), min, max)),
                 (w, v) -> w.set(prop, Integer.toString(clamp(parseInt(v, def), min, max))));
+    }
+
+    private static String[] maxCountOptions() {
+        String[] options = new String[11];
+        options[0] = MiniHudProps.AIRFIELD_RANGE_ALL;
+        for (int i = 1; i <= 10; i++)
+            options[i] = Integer.toString(i);
+        return options;
     }
 
     private static Setting propColor(String id, String label, String desc, String prop, String legacyKey,
