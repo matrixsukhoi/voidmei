@@ -62,6 +62,10 @@ ui_layout.cfg (S 表达式 DSL) → ConfigLoader/SExpParser → GroupConfig/RowC
 - 旧 `disableHUD*Label` 是 switch-inv：文件值 **false=隐藏、true=显示**（名字是 disable，存的是显示值），迁移时不要按字面取反。
 - 新增这类隐藏行时，解析/序列化/合并三处都要能往返（见上方“新增 RowConfig 字段检查清单”）。
 - 数据字段目录从现有 `:type data` 行汇总，配置重载/导入/出厂后重建。
+- 表速/马赫、雷达高度、随体/离体，以及机场面板七项（箭头/范围/最大显示数量/地图区域/告警距离/友军颜色/敌军颜色）**都不设配置键**：值存在布局文档的组件属性里，设置页的 `minihud-key-settings` 行动态读写。不要为它们再加 `HUDSettings` 接口或 `withInterest` 键。
+- 机场面板的旧全局键 `miniHudAirfield*` 已从模板删除，由 `ConfigManager.seedAirfieldSettings()` 在升级合并时写进布局文档的机场组件（只写非默认值；空布局只有旧值确实改过才物化默认布局，避免冻结所有人的默认布局）。
+- 设置页改组件关键设置：编码后走 `context.syncStringToConfigService("miniHudLayout", ...)`（内部 `markUiWrite`）+ `saveLayoutConfig()`。`setConfig` 会发 `CONFIG_CHANGED("miniHudLayout")` 刷新 overlay；设置页忽略自己写入的事件，不会重建控件。**写前先比较编码串**，颜色框失焦等重复回调不能反复落盘/发事件（会造成整页 2~3 次/秒重建）。
+- **重排设置页只动 ui_layout，但要区分整组移动和跨组挪行**：`mergeRows` 按组层级合并。整组移动（组名不变，如把 `告警阈值` 从子组提升为顶级组）能保留用户值；把单行从一个组挪到另一个组会被当成新行回默认值。MiniHUD 这次重排只做整组移动和组内排序，不跨组挪行，因此不需要迁移用户旧面板。以后真要跨组挪行，必须自己处理用户值。
 
 ## WYSIWYG 预览链
 
