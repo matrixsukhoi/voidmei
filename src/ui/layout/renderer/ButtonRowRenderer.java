@@ -4,10 +4,12 @@ import com.alee.laf.button.WebButton;
 import com.alee.laf.panel.WebPanel;
 import com.alee.extended.layout.VerticalFlowLayout;
 
+import java.awt.Window;
 import java.awt.event.ActionListener;
 import java.awt.event.ActionEvent;
 import java.io.File;
 
+import prog.AlwaysOnTopCoordinator;
 import prog.Application;
 import prog.config.ConfigLoader;
 import prog.config.ConfigLoader.RowConfig;
@@ -15,6 +17,7 @@ import prog.i18n.Lang;
 import prog.recording.RecordStore;
 import ui.replica.ReplicaBuilder;
 import ui.util.DialogService;
+import ui.util.NativeFileDialog;
 import ui.window.record.RecordExportDialog;
 
 public class ButtonRowRenderer implements RowRenderer {
@@ -107,16 +110,30 @@ public class ButtonRowRenderer implements RowRenderer {
             });
         }
 
-        // Handle import config button - 使用现代化拖放导入对话框
+        // Handle import config button - 直接弹系统原生文件框，不再走拖放弹窗
         if ("importConfig".equals(row.property)) {
             btn.addActionListener(e -> {
                 // 关闭所有打开的 tooltip/popover，防止被对话框覆盖
                 ReplicaBuilder.disposeAllPopovers();
 
-                // 使用静态方法入口，内置 CAS 防重复点击保护
-                ConfigImportDialog.showDialog(btn, file -> {
-                    handleConfigImport(p, file);
-                });
+                Window owner = javax.swing.SwingUtilities.getWindowAncestor(btn);
+                AlwaysOnTopCoordinator coordinator = AlwaysOnTopCoordinator.getInstance();
+                coordinator.dialogWillShow();
+                File file;
+                try {
+                    file = NativeFileDialog.open(owner, Lang.mImportConfigTitle, null, null,
+                            "VoidMei 配置 (*.user.cfg, *.user.cfg.bak*)", "user.cfg", "user.cfg.bak*");
+                } finally {
+                    coordinator.dialogDidDismiss();
+                }
+                if (file == null)
+                    return;
+                if (!isValidConfigFile(file)) {
+                    DialogService.showMessageDialog(p, Lang.mImportInvalidFile, Lang.mImportFailTitle,
+                            com.alee.laf.optionpane.WebOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                handleConfigImport(p, file);
             });
         }
 
@@ -233,6 +250,15 @@ public class ButtonRowRenderer implements RowRenderer {
 
         p.add(btn);
         return p;
+    }
+
+    /** 原生框允许手输文件名，导入前再校验一次扩展名。 */
+    private static boolean isValidConfigFile(File file) {
+        if (file == null || !file.isFile())
+            return false;
+        String name = file.getName().toLowerCase(java.util.Locale.ROOT);
+        return name.endsWith(".user.cfg")
+                || name.matches(".*\\.user\\.cfg\\.bak(\\.[0-9_]+)?");
     }
 
     /**

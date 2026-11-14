@@ -58,13 +58,21 @@ python3 script/mock_8111.py serve --port 8111 --scenario s5_missing_fm
 python script/build.py test e2e          # 两场景 (s2/s5) 各 20 秒; 8111 被占自动跳过
 bash script/e2e_fm.sh --scenario s5_missing_fm --duration 120   # 单场景长跑 (慢, 不进 test all)
 
-# 8111 全流程抓包（独立工具，不依赖 VoidMei；含无数据时段）
+# 8111 诊断抓包（高频 state/indicators；哨兵值/缺失字段/数值跳变）
+python script/capture_8111.py --duration 60 --out build/diag_8111.jsonl
+#   抓包期间终端回车输入文字可打时间标记；--only state|indicators；结束打印异常字段时间段
+# 8111 全流程抓包（供 replay_8111.py 回放；含 map_obj/map_info/map.img 与无数据时段）
 python script/capture_flow_8111.py --out build/flow_8111.jsonl.gz --port 8111
 # 回放抓包（先完全退出游戏，回放占用 8111/9222；时间轴从第一个请求开始）
 python script/replay_8111.py --capture build/flow_8111.jsonl.gz
 ```
 
-`capture_flow_8111.py` 独立轮询 8111：`/state`/`/indicators` 20Hz，`/map_obj.json`/`/map_info.json` 2Hz，`/map.img` 每张地图一次；每行 JSONL `{"t":ms,"ep":"/state","port":8111,"ok":true,"body":"..."}`，请求失败/8111 不可用记 `ok:false`，`/map.img` 用 `b64`。回放端对 `ok:false` 直接断开连接，从而还原“没有 8111 数据”的时段；同一端点在两次抓包之间沿用上一条响应。
+**bin/ 被 IDE 污染**：Eclipse 自动构建默认输出 `bin/`，如果项目 JRE/编译器配成新版 JDK，会把改动的 class 编成 class version 69，Java 8 运行时报 `UnsupportedClassVersionError`。`build.py run/test/jar` 的 `ensure_compiled()` 会检测 `bin/` 中非 major 52 的 class 并自动重编；IDE 侧应把 Java Compiler/JRE 设为 1.8，或关闭自动构建/改输出目录。
+
+**两个抓包工具不要混用**：
+
+- `capture_8111.py`：**诊断用**。固定抓 `state`/`indicators`（默认 10Hz），解析 JSON 后统计 `-65535` 哨兵、字段缺失和异常时段，支持回车打时间标记；输出 `{"ts":epoch,"ep":...,"body":<parsed JSON>}`，不能直接喂 `replay_8111.py`。它会自动探测 `/state.json` 与 `/state` 两种路径，并显式禁用系统代理。
+- `capture_flow_8111.py`：**全流程回放用**。`/state`/`/indicators` 20Hz + `/map_obj.json`/`/map_info.json` 2Hz + `/map.img` 每张地图一次；输出 `{"t":ms,"ep":...,"port":8111,"ok":true,"body":"..."}`（`/map.img` 用 `b64`），请求失败/8111 不可用记 `ok:false`。回放端对 `ok:false` 直接断开连接，从而还原“没有 8111 数据”的时段；同一端点在两次抓包之间沿用上一条响应。
 
 ## 目录职责（单一来源架构）
 
@@ -187,6 +195,7 @@ python script/build.py fmdata-upload
 | 异常 | `ExceptionHelper`（`sleepQuietly`/`logAndContinue`/`closeQuietly`）——禁止空 catch 块 |
 | 日志 | `Logger`（TRACE/DEBUG/INFO/WARN/ERROR，默认 INFO） |
 | UI 样式/滑条/绘图/常量 | `OverlayStyleHelper`/`SliderHelper`/`GraphicsUtil`/`UIConstants`（详见 `src/ui/util/CLAUDE.md`） |
+| 文件打开/保存框 | `NativeFileDialog`（Windows 用 JNA 调 `IFileOpenDialog`/`IFileSaveDialog`，资源管理器同款；`AWT FileDialog` 是 comdlg32 旧模板，`JFileChooser`/`WebFileChooser` 是 Swing 自绘，都不要直接用。JNA 已在 `dep/`） |
 
 ### ConfigProvider 解耦
 

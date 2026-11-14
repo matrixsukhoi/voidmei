@@ -71,6 +71,7 @@ ui_layout.cfg (S 表达式 DSL) → ConfigLoader/SExpParser → GroupConfig/RowC
 
 - 根 `.gitignore` 的运行时目录规则必须写成 `/config/`（只匹配项目根的 config/）；写成 `config/` 会把 `src/prog/config/` 下**新增**文件静默忽略（本目录历史文件已跟踪所以不易发现）。新增本目录文件后 `git status` 看不到时先查这个。
 
+- **导入配置的备份带时间戳**：`importConfig` 先读源文件再备份，备份名为 `ui_layout.yyyyMMdd_HHmmss_SSS.user.cfg`（时间戳在 `.user.cfg` 前，后缀不变，筛选照常）。不要改回固定 `.bak`，否则用户选中 `.bak` 恢复时，备份步骤会先把当前配置写进 `.bak`，把要恢复的旧配置覆盖掉。
 - 配置键**大小写敏感**，ui_layout.cfg 与代码必须精确一致
 - 配置在用户退出 MainForm/游戏模式时自动持久化；`saveLayoutConfig()` 强制立即保存
 - 首运行自动把出厂配置拷到用户路径（`ConfigManager.getUserConfigPath()` 平台相关）

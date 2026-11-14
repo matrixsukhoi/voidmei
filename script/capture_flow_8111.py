@@ -22,6 +22,7 @@
   {"t":900,"ep":"/map.img","port":8111,"ok":true,"b64":"..."}
 
 回放: python script/replay_8111.py --capture <file>
+诊断哨兵值/缺失字段用 capture_8111.py（本工具不做字段级分析）。
 """
 
 import argparse

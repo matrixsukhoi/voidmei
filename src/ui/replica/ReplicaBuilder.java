@@ -603,7 +603,7 @@ public class ReplicaBuilder {
 
     /**
      * 注册 popover 到全局追踪列表，以便 disposeAllPopovers 能清理。
-     * 用于需要长期存在的 popover（如 ConfigImportDialog）。
+     * 用于需要长期存在的 popover（如 ColorPickerPopup）。
      *
      * @param popover 要注册的 WebPopOver 实例
      */

@@ -12,6 +12,8 @@
     python script/capture_8111.py --only state   # 只抓 state 一个端点
 抓包期间在终端回车输入文字可打标记 (对齐游戏内动作时刻).
 结束后打印哨兵/缺失统计; 原始 JSON 逐条存 jsonl, 每行: {"ts":..., "ep":..., "ok":..., ...}.
+
+需要录制可回放的全流程时间线 (含 map_obj/map_info/map.img/无数据段) 用 capture_flow_8111.py。
 """
 
 import argparse

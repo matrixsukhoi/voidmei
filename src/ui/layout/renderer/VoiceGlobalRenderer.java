@@ -4,7 +4,6 @@ import com.alee.laf.button.WebButton;
 import com.alee.laf.combobox.WebComboBox;
 import com.alee.laf.label.WebLabel;
 import com.alee.laf.panel.WebPanel;
-import com.alee.laf.filechooser.WebFileChooser;
 
 import prog.audio.VoiceAlertType;
 import prog.audio.VoicePackConfig;
@@ -12,13 +11,14 @@ import prog.audio.VoiceResourceManager;
 import prog.config.ConfigLoader.GroupConfig;
 import prog.config.ConfigLoader.RowConfig;
 import ui.replica.ReplicaBuilder;
+import ui.util.NativeFileDialog;
+import ui.util.Toast;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.io.File;
 import java.util.List;
 import javax.swing.BorderFactory;
-import javax.swing.JFileChooser;
 import javax.swing.event.PopupMenuListener;
 import javax.swing.event.PopupMenuEvent;
 
@@ -101,42 +101,41 @@ public class VoiceGlobalRenderer implements RowRenderer {
         btnImport.setFont(prog.Application.defaultFont);
         btnImport.setFocusable(false);
         btnImport.addActionListener(e -> {
-            WebFileChooser fileChooser = new WebFileChooser();
-            fileChooser.setDialogTitle("Select Voice Pack Zip");
-            fileChooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Zip Files", "zip"));
-            fileChooser.setMultiSelectionEnabled(false);
-
-            if (fileChooser.showOpenDialog(panel) == JFileChooser.APPROVE_OPTION) {
-                File file = fileChooser.getSelectedFile();
-                if (file != null) {
-                    VoiceResourceManager.getInstance().installPack(file);
-                    // Refresh Combo
-                    List<String> newPacks = VoiceResourceManager.getInstance().getAvailablePacks();
-                    combo.removeAllItems();
-                    for (String p : newPacks)
-                        combo.addItem(p);
-
-                    // Publish Refresh Event for other renderers FIRST
-                    prog.event.UIStateBus.getInstance().publish(prog.event.UIStateEvents.VOICE_PACKS_REFRESH, null);
-
-                    // Auto-select the new pack if found (Running later to ensure others have
-                    // refreshed)
-                    String newName = file.getName();
-                    if (newName.endsWith(".zip"))
-                        newName = newName.substring(0, newName.length() - 4);
-
-                    String finalNewName = newName;
-                    javax.swing.SwingUtilities.invokeLater(() -> {
-                        for (String p : newPacks) {
-                            if (p.equalsIgnoreCase(finalNewName)) {
-                                combo.setSelectedItem(p);
-                                // The listener on combo handles the apply and save
-                                break;
-                            }
-                        }
-                    });
-                }
+            File file = NativeFileDialog.open(javax.swing.SwingUtilities.getWindowAncestor(panel),
+                    "Select Voice Pack Zip", null, null, "Zip Files", "zip");
+            if (file == null)
+                return;
+            // 原生框有扩展名过滤；这里仍兜底拒绝手输的非 zip
+            if (!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".zip")) {
+                Toast.show("Please select a .zip file");
+                return;
             }
+            VoiceResourceManager.getInstance().installPack(file);
+            // Refresh Combo
+            List<String> newPacks = VoiceResourceManager.getInstance().getAvailablePacks();
+            combo.removeAllItems();
+            for (String p : newPacks)
+                combo.addItem(p);
+
+            // Publish Refresh Event for other renderers FIRST
+            prog.event.UIStateBus.getInstance().publish(prog.event.UIStateEvents.VOICE_PACKS_REFRESH, null);
+
+            // Auto-select the new pack if found (Running later to ensure others have
+            // refreshed)
+            String newName = file.getName();
+            if (newName.endsWith(".zip"))
+                newName = newName.substring(0, newName.length() - 4);
+
+            String finalNewName = newName;
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                for (String p : newPacks) {
+                    if (p.equalsIgnoreCase(finalNewName)) {
+                        combo.setSelectedItem(p);
+                        // The listener on combo handles the apply and save
+                        break;
+                    }
+                }
+            });
         });
         controls.add(btnImport);
 

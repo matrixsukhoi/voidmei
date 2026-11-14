@@ -11,10 +11,8 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-import javax.swing.JFileChooser;
 import javax.swing.JPanel;
 import javax.swing.SwingWorker;
-import javax.swing.filechooser.FileNameExtensionFilter;
 
 import com.alee.laf.button.WebButton;
 import com.alee.laf.combobox.WebComboBox;
@@ -27,6 +25,7 @@ import parser.record.WprCodec;
 import prog.AlwaysOnTopCoordinator;
 import prog.util.Logger;
 import ui.util.DialogService;
+import ui.util.NativeFileDialog;
 import ui.util.Toast;
 
 /**
@@ -160,14 +159,11 @@ public final class RecordExportDialog {
 				}
 				int idx = format.getSelectedIndex();
 				String ext = idx == 0 ? ".acmi" : ".csv";
-				JFileChooser chooser = new JFileChooser(wpr.getParentFile());
-				chooser.setDialogTitle("保存导出文件");
-				chooser.setSelectedFile(new File(defaultBase(wpr) + ext));
-				chooser.setFileFilter(new FileNameExtensionFilter(
-						idx == 0 ? "TacView ACMI (*.acmi)" : "CSV (*.csv)", ext.substring(1)));
-				if (chooser.showSaveDialog(dialog) != JFileChooser.APPROVE_OPTION)
+				File out = NativeFileDialog.save(dialog, "保存导出文件", wpr.getParentFile(),
+						defaultBase(wpr) + ext,
+						idx == 0 ? "TacView ACMI (*.acmi)" : "CSV (*.csv)", ext.substring(1));
+				if (out == null)
 					return;
-				File out = chooser.getSelectedFile();
 				if (!out.getName().toLowerCase(java.util.Locale.ROOT).endsWith(ext)) {
 					File parentDir = out.getParentFile();
 					out = parentDir != null ? new File(parentDir, out.getName() + ext)

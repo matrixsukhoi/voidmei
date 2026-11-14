@@ -6,6 +6,8 @@
 
 **HELP 行**（`HelpRowRenderer` + `ReplicaBuilder.createHelpItem`）用于只读功能说明列表：不绑定配置，悬浮显示 `:desc`/`:desc-img`；MiniHUD 设置页首个「功能列表」组用它。
 
+**配置导入**：`ButtonRowRenderer` 的 `importConfig` 直接弹 `NativeFileDialog` 原生文件框，确认后调 `ConfigurationService.importConfig`。原 `ConfigImportDialog` 拖放弹窗已删除，不要重新引入。
+
 ## 常见坑
 
 | 症状 | 原因 |

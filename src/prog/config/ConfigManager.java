@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,12 +30,17 @@ import ui.util.DialogService;
  * - ui_layout.cfg: Read-only template distributed with the program
  * - ui_layout.user.cfg: User configuration, actual read/write target
  * - ui_layout.user.cfg.bak: Automatic backup
+ * - ui_layout.<timestamp>.user.cfg: 导入前的带时间戳备份，避免覆盖用户选中的源文件
  */
 public class ConfigManager {
 
     private static final String TEMPLATE_PATH = "./ui_layout.cfg";
-    private static final String USER_PATH = "./ui_layout.user.cfg";
-    private static final String BACKUP_PATH = "./ui_layout.user.cfg.bak";
+    private static final String USER_BASE = "./ui_layout";
+    private static final String USER_SUFFIX = ".user.cfg";
+    private static final String USER_PATH = USER_BASE + USER_SUFFIX;
+    private static final String BACKUP_PATH = USER_PATH + ".bak";
+    private static final DateTimeFormatter BACKUP_TS =
+            DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss_SSS");
 
     /**
      * Records details about what was merged during a config merge operation.
@@ -487,13 +494,17 @@ public class ConfigManager {
      * Creates a backup of the current user config.
      */
     public static void createBackup() {
+        createBackupTo(BACKUP_PATH);
+    }
+
+    private static void createBackupTo(String backupPath) {
         File userFile = new File(USER_PATH);
-        File backupFile = new File(BACKUP_PATH);
+        File backupFile = new File(backupPath);
 
         if (userFile.exists()) {
             try {
                 Files.copy(userFile.toPath(), backupFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                Logger.info("ConfigManager", "Created backup: " + BACKUP_PATH);
+                Logger.info("ConfigManager", "Created backup: " + backupPath);
             } catch (IOException e) {
                 Logger.error("ConfigManager", "Failed to create backup: " + e.getMessage());
             }
@@ -514,15 +525,19 @@ public class ConfigManager {
         }
 
         try {
-            // Create backup before import
-            createBackup();
+            Logger.info("ConfigManager", "Importing config from: " + sourcePath);
 
-            // Load and validate source config
+            // 必须先读源文件再备份：源可能正是本程序的 ui_layout.user.cfg.bak，
+            // 先 createBackup() 会把当前配置写进 .bak，把用户要恢复的旧配置覆盖掉。
             List<GroupConfig> importedConfigs = ConfigLoader.loadConfig(sourcePath);
             if (importedConfigs.isEmpty()) {
-                Logger.error("ConfigManager", "Import file is empty or invalid");
+                Logger.error("ConfigManager", "Import file is empty or invalid: " + sourcePath);
                 return false;
             }
+
+            // 导入备份带时间戳并保留 .user.cfg 后缀：既能和旧备份区分，也避免源正好是
+            // .bak 时被覆盖。普通启动/迁移仍用固定 BACKUP_PATH。
+            createBackupTo(USER_BASE + "." + LocalDateTime.now().format(BACKUP_TS) + USER_SUFFIX);
 
             // Load template for merging
             List<GroupConfig> templateConfigs = ConfigLoader.loadConfig(TEMPLATE_PATH);

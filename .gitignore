@@ -9,6 +9,7 @@ data/
 records/
 /config/
 ui_layout.user.cfg*
+ui_layout.*.user.cfg
 voidmei_config.json*
 output.log
 error.log

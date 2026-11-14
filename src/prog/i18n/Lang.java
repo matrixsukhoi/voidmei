@@ -252,15 +252,8 @@ public class Lang {
 	public static String mFactoryResetFailTitle;
 	public static String mFactoryResetFailContent;
 
-	// Config Import Dialog - 拖放导入
-	public static String mImportDropZoneTitle;
-	public static String mImportDropZoneSubtitle;
-	public static String mImportDropZoneFormat;
-	public static String mImportDropZoneRelease;
-	public static String mImportDropZoneInvalid;
-	public static String mImportFileSelected;
-	public static String mImportFileNone;
-	public static String mImportButtonImport;
+	// 配置导入
+	public static String mImportInvalidFile;
 
 	// Version Update Dialog
 	public static String mUpdateAvailableTitle;
@@ -863,7 +856,7 @@ public class Lang {
 		mMergeUpdatedItems = updateLanguage("mMergeUpdatedItems", "更新配置项:");
 		mImportConfigTitle = updateLanguage("mImportConfigTitle", "选择配置文件");
 		mImportConfirmTitle = updateLanguage("mImportConfirmTitle", "确认导入");
-		mImportConfirmContent = updateLanguage("mImportConfirmContent", "确定要导入此配置文件吗？\n当前配置将被备份到 ui_layout.user.cfg.bak");
+		mImportConfirmContent = updateLanguage("mImportConfirmContent", "确定要导入此配置文件吗？\n当前配置将先备份（文件名带时间戳）");
 		mImportSuccessTitle = updateLanguage("mImportSuccessTitle", "导入成功");
 		mImportSuccessContent = updateLanguage("mImportSuccessContent", "配置文件已成功导入，请重启程序以应用所有更改。");
 		mImportFailTitle = updateLanguage("mImportFailTitle", "导入失败");
@@ -875,15 +868,8 @@ public class Lang {
 		mFactoryResetFailTitle = updateLanguage("mFactoryResetFailTitle", "恢复失败");
 		mFactoryResetFailContent = updateLanguage("mFactoryResetFailContent", "恢复出厂设置失败，请检查模板文件是否存在。");
 
-		// Config Import Dialog - 拖放导入
-		mImportDropZoneTitle = updateLanguage("mImportDropZoneTitle", "拖放配置文件到此处");
-		mImportDropZoneSubtitle = updateLanguage("mImportDropZoneSubtitle", "或点击选择文件");
-		mImportDropZoneFormat = updateLanguage("mImportDropZoneFormat", "导入 ui_layout.user.cfg（支持 .cfg / .bak 文件）");
-		mImportDropZoneRelease = updateLanguage("mImportDropZoneRelease", "松开以导入");
-		mImportDropZoneInvalid = updateLanguage("mImportDropZoneInvalid", "不支持的文件格式，请选择 .cfg 或 .bak 文件");
-		mImportFileSelected = updateLanguage("mImportFileSelected", "已选择: %s");
-		mImportFileNone = updateLanguage("mImportFileNone", "未选择文件");
-		mImportButtonImport = updateLanguage("mImportButtonImport", "导入配置");
+		// 配置导入
+		mImportInvalidFile = updateLanguage("mImportInvalidFile", "请选择 .user.cfg 或 .user.cfg.bak 配置文件");
 
 		mUpdateAvailableTitle = updateLanguage("mUpdateAvailableTitle", "发现新版本");
 		mUpdateAvailableContent = updateLanguage("mUpdateAvailableContent", "GitHub上已发布新版本: %s<br>当前版本: %s<br>请点击下方链接下载更新。");

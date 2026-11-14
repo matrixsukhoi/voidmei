@@ -130,8 +130,29 @@ def cmd_compile():
     log("编译完成")
 
 
+def bin_is_java8():
+    """检查 bin/ 里所有 class 都是 Java 8 (major 52)。
+
+    IDE (如 Eclipse) 的自动构建可能把 output 指到 bin/, 且用新 JDK 编出
+    class version 69, JRE 8 启动时直接 UnsupportedClassVersionError。
+    """
+    for p in BIN.rglob("*.class"):
+        try:
+            head = p.read_bytes()[:8]
+        except OSError:
+            return False
+        if len(head) < 8 or head[:4] != b"\xca\xfe\xba\xbe":
+            return False
+        if ((head[6] << 8) | head[7]) != 52:
+            return False
+    return True
+
+
 def ensure_compiled():
     if not (BIN / "prog").is_dir():
+        cmd_compile()
+    elif not bin_is_java8():
+        log("检测到 bin/ 中有非 Java 8 class (IDE 用新 JDK 编译?)，重新编译 ...")
         cmd_compile()
 
 
