@@ -38,7 +38,9 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 
 组件化而非列表渲染：`MinimalHUDContext`（不可变快照，reinitConfig 时重建）+ `HUDCalculator`（Service 线程预计算 HUDData）+ 自由画布场景 + 原子 `HUDComponent[]`。HUDData 在 Service 线程预计算后才发布事件，EDT 只消费（降延迟 40-60ms）。组件细节见 `../component/CLAUDE.md`。
 
-**自由画布（v1.587+）**：MiniHUD 的内容/位置由用户布局决定，旧 `showHUD*` 开关已删除。所有组件保存画布绝对坐标，没有父子/锚点；窗口跟随内容包围盒，保存画布原点的屏幕锚点，内容增删或字体变化时其他组件不漂。**不要改回保存窗口左上角**：内容包围盒一变，整个 HUD 会跟着漂。仅设置窗预览态可编辑：**默认只读（只显示「编辑」按钮）**，点「编辑」后才能多选、拖动、缩放、右键增删/改属性；编辑态显示边界框、图层、撤销/重做，游戏态只读。布局存在 MiniHUD 面板的隐藏配置项里，随配置合并/导入/出厂一起走；老配置升级时一次性换算，窗口位置/字体等偏好不动。所有显示方式（表速/马赫、标签、高度来源、随体/离体）都是组件属性，无全局开关；襟翼条与数据区独立。其中表速/马赫、雷达高度、随体/离体三类是关键设置，由 `MiniHudKeySettings` 静态声明并在 MiniHUD 设置页按可见组件实例生成开关（见 `ui.layout` 的 `MINIHUD_KEY_SETTINGS` 行），值直接写 `miniHudLayout`。组件扩展与原子类型约定见 `../component/CLAUDE.md`。
+**自由画布（v1.587+）**：MiniHUD 的内容/位置由用户布局决定，旧 `showHUD*` 开关已删除。所有组件保存画布绝对坐标，没有父子/锚点；窗口跟随内容包围盒，保存画布原点的屏幕锚点，内容增删或字体变化时其他组件不漂。**不要改回保存窗口左上角**：内容包围盒一变，整个 HUD 会跟着漂。
+
+**窗口位置持久化口径（关键）**：面板 x/y 只是「画布锚点」的等价存储，保存与还原必须用同一套**与运行时显隐无关**的静态基准：`scene.bounds(true)`（含隐藏组件）+ `getStaticMaxDrawPadLeft()`；`layoutAndFit()` 还原锚点、`saveCurrentPosition()` 落盘两端严格互逆。**不要用 `bounds(false)` 或按可见性过滤的 padLeft**：机场面板、襟翼条等运行时显隐会让同一个存储值每次进出游戏/预览换算成不同锚点，表现为 HUD 持续漂移（2026-11-15 真机复现：机场面板在布局最上方，进游戏初始化时机场列表为空被隐藏，飞行结束关闭时可见，每轮上移约 2.1 行高；预览态则因编辑工作区 margin 每轮下移）。仅设置窗预览态可编辑：**默认只读（只显示「编辑」按钮）**，点「编辑」后才能多选、拖动、缩放、右键增删/改属性；编辑态显示边界框、图层、撤销/重做，游戏态只读。布局存在 MiniHUD 面板的隐藏配置项里，随配置合并/导入/出厂一起走；老配置升级时一次性换算，窗口位置/字体等偏好不动。所有显示方式（表速/马赫、标签、高度来源、随体/离体）都是组件属性，无全局开关；襟翼条与数据区独立。其中表速/马赫、雷达高度、随体/离体三类是关键设置，由 `MiniHudKeySettings` 静态声明并在 MiniHUD 设置页按可见组件实例生成开关（见 `ui.layout` 的 `MINIHUD_KEY_SETTINGS` 行），值直接写 `miniHudLayout`。组件扩展与原子类型约定见 `../component/CLAUDE.md`。
 
 **机场面板（画布组件，v1.587+）**：`airfield` 组件由 `AirfieldWidget` 包住 `MiniHudAirfieldPanel`，和普通组件一样进入 `miniHudLayout`/`scene`，可拖动、缩放、调图层、撤销与持久化；**不要再把面板放回 `MiniHUDOverlay` 特殊定位**。机场数据来自 `Service.airfields`（`MapObj` 每 10 个轮询周期解析 map_obj，按 `grid_size` 换算米制，过滤 600m 以下跑道），通过 `WidgetBuildContext.airfields` 注入；行数/宽度变化时组件首选尺寸变化，EDT 用 `scene.syncPreferredSizes()` 触发 `layoutAndFit()`，不要每帧重建字符串或重排窗口。配置项（箭头/全部或最近/最大显示数量/地图区域/友敌颜色/告警距离）是**该组件实例的布局属性**（`MiniHudProps.AIRFIELD_*`），`AirfieldWidget` 构造时从 `c.widget` 读取后传给 `configure()`；不要再从 `HUDSettings` 的全局键读。旧全局键由 `ConfigManager.seedAirfieldSettings()` 升级时迁入布局文档。预览态用 `MiniHudPreviewData` 演示行，游戏态用 `Service.airfields`。箭头是矢量绘制，不依赖字体含箭头字形；**必须用浮点 `Path2D` 画柄和三角**，整数坐标四舍五入会让箭头底边中点偏离柄轴线，出现“头歪一点”的像素错位。**只有敌军机场告警**：文字颜色保持不变，整行画琥珀色方框并按系统时钟 400ms 相位闪烁。`Service.airfields` 在阵亡/观战/无 Player 图标时会被清空，组件随下一次数据更新隐藏。
 
@@ -65,4 +67,5 @@ paint/draw 零分配（Color/Font 缓存）；模板宽度防抖；脏检查。�
 | 失焦隐藏后按 P/FM 热键又冒出来 | BaseOverlay.run 每 200ms `setVisible(true)` 复活窗口；`isVisibleNow()` 和热键 toggle 都要检查 `AlwaysOnTopCoordinator.isOverlaysHidden()` |
 | Alt+Tab 回游戏时已关闭的面板闪一下 | `showAllOverlays()` 无差别 `setVisible(true)`；coordinator 只应恢复失焦前本来可见的窗口 |
 | 高分屏过大过小 | 未乘 dpiScale / 用了物理像素 |
+| 每次进游戏/预览 MiniHUD 整体漂移 | 位置持久化用了动态包围盒或可见性过滤的 padLeft；保存与还原必须都用 `bounds(true)` + 静态 padLeft |
 | 游戏里点 HUD 区域没反应/鼠标被吞 | 窗口只有 `setFocusableWindowState(false)`，还缺 `WS_EX_TRANSPARENT`（由 `OverlayManager.open()` 统一加） |

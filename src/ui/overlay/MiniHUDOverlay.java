@@ -185,8 +185,10 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
         int sx = getLocation().x;
         int sy = getLocation().y;
         if (anchorInitialized && scene != null) {
-            Rectangle b = scene.bounds(false);
-            sx = anchorX - padLeftForScene() + b.x;
+            // 换算必须用与显隐无关的静态内容原点，且与 layoutAndFit 里还原锚点的
+            // 口径一致：否则机场面板等运行时显隐每进出一次就让保存位置漂移一段
+            Rectangle b = scene.bounds(true);
+            sx = anchorX - staticPadLeftForScene() + b.x;
             sy = anchorY - LAYOUT_PADDING + b.y;
         }
         hudSettings.saveWindowPosition(sx, sy);
@@ -194,6 +196,11 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
     private int padLeftForScene() {
         return scene != null ? Math.max(LAYOUT_PADDING, scene.getMaxDrawPadLeft()) : LAYOUT_PADDING;
+    }
+
+    /** 位置换算用的稳定左余量（忽略运行时显隐），与 saveCurrentPosition 成对使用。 */
+    private int staticPadLeftForScene() {
+        return scene != null ? Math.max(LAYOUT_PADDING, scene.getStaticMaxDrawPadLeft()) : LAYOUT_PADDING;
     }
 
     private void updateAnchorFromWindow() {
@@ -331,8 +338,12 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
         }
 
         if (!anchorInitialized) {
-            anchorX = ctx.windowX + padLeft - workX;
-            anchorY = ctx.windowY + LAYOUT_PADDING - workY;
+            // 从保存的窗口位置还原画布锚点。必须用静态内容原点（含隐藏组件），
+            // 与 saveCurrentPosition 的存储口径严格互逆；这里若用动态包围盒，
+            // 初始化时机场面板尚未有数据，每次进出就会整体偏移一段。
+            Rectangle origin = scene.bounds(true);
+            anchorX = ctx.windowX + staticPadLeftForScene() - origin.x;
+            anchorY = ctx.windowY + LAYOUT_PADDING - origin.y;
             anchorInitialized = true;
         }
         int wx = anchorX - padLeft + workX;

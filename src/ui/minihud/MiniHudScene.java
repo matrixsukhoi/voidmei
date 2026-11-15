@@ -105,6 +105,20 @@ public final class MiniHudScene {
         return max;
     }
 
+    /**
+     * 与运行时显隐无关的左绘制余量。
+     * 窗口位置持久化的换算基准必须稳定：用可见性过滤的值会让
+     * 速度条/机场等运行时显隐在每次进出时改变换算结果，造成窗口漂移。
+     */
+    public int getStaticMaxDrawPadLeft() {
+        int max = 0;
+        for (Runtime r : runtimes) {
+            if (r.component instanceof BarWidget)
+                max = Math.max(max, ((BarWidget) r.component).getHitPadLeft());
+        }
+        return max;
+    }
+
     public boolean isEffectivelyVisible(Runtime r) {
         return r.widget.visible && r.component.isVisible();
     }
