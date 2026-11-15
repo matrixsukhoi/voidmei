@@ -76,11 +76,12 @@ public class CrosshairOverlay extends DraggableOverlay {
                 if (gauge == null)
                     return;
                 // 矢量准星内部以 (x + width/2) 为中心，臂向两侧各延伸 width，
-                // 因此绘制原点要再偏移 scale/2 才能让外接框铺满窗口
+                // 因此绘制原点要再偏移 scale/2 才能让外接框铺满窗口；
+                // 用 (scale+1)/2 让奇数尺寸下十字交点仍落在窗口正中（居中按钮依赖这一点）
                 if (textureMode) {
                     gauge.draw(g2d, pad, pad);
                 } else {
-                    gauge.draw(g2d, pad + scale / 2, pad + scale / 2);
+                    gauge.draw(g2d, pad + (scale + 1) / 2, pad + (scale + 1) / 2);
                 }
             }
         };

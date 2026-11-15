@@ -15,6 +15,7 @@ import prog.config.ConfigLoader;
 import prog.config.ConfigLoader.RowConfig;
 import prog.i18n.Lang;
 import prog.recording.RecordStore;
+import ui.overlay.CrosshairOverlay;
 import ui.replica.ReplicaBuilder;
 import ui.util.DialogService;
 import ui.util.NativeFileDialog;
@@ -107,6 +108,20 @@ public class ButtonRowRenderer implements RowRenderer {
                 ui.window.comparison.PowerCurveWindow win =
                     new ui.window.comparison.PowerCurveWindow(parent, fm0Name, fm1Name, speed, wep);
                 win.setVisible(true);
+            });
+        }
+
+        // 一键把准星中心对准屏幕中心：全真头瞄依赖准星的精确居中，手动拖拽有像素误差
+        if ("centerCrosshair".equals(row.property)) {
+            btn.addActionListener(e -> {
+                ReplicaBuilder.disposeAllPopovers();
+                // 位置以屏幕相对坐标持久化（准星面板的 x/y 语义是窗口中心）
+                Application.ctr.getConfigService().getOverlaySettings("准星")
+                        .saveWindowPosition(Application.screenWidth / 2.0, Application.screenHeight / 2.0);
+                // 准星可能未启用（无实例），此时只保存位置，下次显示时生效
+                Object overlay = Application.ctr.getOverlayManager().get("displayCrosshair");
+                if (overlay instanceof CrosshairOverlay)
+                    ((CrosshairOverlay) overlay).reinitConfig();
             });
         }
 

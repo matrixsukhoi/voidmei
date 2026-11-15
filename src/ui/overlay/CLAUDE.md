@@ -40,7 +40,7 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 
 **机场面板（画布组件，v1.587+）**：`airfield` 组件由 `AirfieldWidget` 包住 `MiniHudAirfieldPanel`，和普通组件一样进入 `miniHudLayout`/`scene`，可拖动、缩放、调图层、撤销与持久化；**不要再把面板放回 `MiniHUDOverlay` 特殊定位**。机场数据来自 `Service.airfields`（`MapObj` 每 10 个轮询周期解析 map_obj，按 `grid_size` 换算米制，过滤 600m 以下跑道），通过 `WidgetBuildContext.airfields` 注入；行数/宽度变化时组件首选尺寸变化，EDT 用 `scene.syncPreferredSizes()` 触发 `layoutAndFit()`，不要每帧重建字符串或重排窗口。配置项（箭头/全部或最近/最大显示数量/地图区域/友敌颜色/告警距离）是**该组件实例的布局属性**（`MiniHudProps.AIRFIELD_*`），`AirfieldWidget` 构造时从 `c.widget` 读取后传给 `configure()`；不要再从 `HUDSettings` 的全局键读。旧全局键由 `ConfigManager.seedAirfieldSettings()` 升级时迁入布局文档。预览态用 `MiniHudPreviewData` 演示行，游戏态用 `Service.airfields`。箭头是矢量绘制，不依赖字体含箭头字形；**必须用浮点 `Path2D` 画柄和三角**，整数坐标四舍五入会让箭头底边中点偏离柄轴线，出现“头歪一点”的像素错位。**只有敌军机场告警**：文字颜色保持不变，整行画琥珀色方框并按系统时钟 400ms 相位闪烁。`Service.airfields` 在阵亡/观战/无 Player 图标时会被清空，组件随下一次数据更新隐藏。
 
-准星已拆为独立 `CrosshairOverlay`（配置面板「准星」）。它的面板 x/y 表示**窗口中心**（不是左上角），改大小时围绕中心缩放；`saveCurrentPosition()` 也存中心点。`CrosshairGauge` 矢量臂自然外接 `2×width`，开窗按此留 padding。
+准星已拆为独立 `CrosshairOverlay`（配置面板「准星」）。它的面板 x/y 表示**窗口中心**（不是左上角），改大小时围绕中心缩放；`saveCurrentPosition()` 也存中心点。`CrosshairGauge` 矢量臂自然外接 `2×width`，开窗按此留 padding。「准星设置」里的「居中到屏幕中心」按钮（`ButtonRowRenderer` 的 `centerCrosshair`）把相对坐标写回 (0.5, 0.5)，再对活动实例调 `reinitConfig()`；准星未启用没有实例时只落盘位置、下次显示生效。这个按钮不新增配置键，**不要**给它加 `.withInterest()` 键。
 
 ## 性能
 
