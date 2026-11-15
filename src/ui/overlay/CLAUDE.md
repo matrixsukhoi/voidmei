@@ -22,6 +22,8 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 | `reinitConfig()` | interest 键变化（WYSIWYG） | EDT 上原地更新外观，**不重建** overlay |
 | `dispose()` | 退出/关闭预览 | **必须**注销 `FlightDataBus.unregister` **和** `AlwaysOnTopCoordinator.unregisterOverlay`（防僵尸监听/僵尸窗口） |
 
+**游戏态鼠标穿透是统一契约**：`OverlayManager.open()` 对游戏态窗口调 `ui.util.NativeWindowStyle.setClickThrough(window, true)`（`WS_EX_TRANSPARENT`，JNA）。`setFocusableWindowState(false)` 只防抢焦点，**不能**让点击落到游戏。预览态窗口不走 `open()`，保持可拖拽；不要在各 overlay 的 `init()` 里自行设置，也不要把预览窗设为穿透。异步首次显示（`BaseOverlay.run`）由 `componentShown` 兜底。
+
 ## 注册（Controller.registerGameModeOverlays）
 
 `overlayManager.registerWithPreview(配置开关键, 工厂, 游戏态init, 预览init, reinitConfig, previewEnabled).withInterest("key1", "key2")`——interest 列表内的配置键变化才触发 `reinitConfig()`，新配置键记得加。复杂可见性条件用 `ActivationStrategy`（`config("key").and(gameModeOnly()/jetOnly()/propOnly())`）。
@@ -63,3 +65,4 @@ paint/draw 零分配（Color/Font 缓存）；模板宽度防抖；脏检查。�
 | 失焦隐藏后按 P/FM 热键又冒出来 | BaseOverlay.run 每 200ms `setVisible(true)` 复活窗口；`isVisibleNow()` 和热键 toggle 都要检查 `AlwaysOnTopCoordinator.isOverlaysHidden()` |
 | Alt+Tab 回游戏时已关闭的面板闪一下 | `showAllOverlays()` 无差别 `setVisible(true)`；coordinator 只应恢复失焦前本来可见的窗口 |
 | 高分屏过大过小 | 未乘 dpiScale / 用了物理像素 |
+| 游戏里点 HUD 区域没反应/鼠标被吞 | 窗口只有 `setFocusableWindowState(false)`，还缺 `WS_EX_TRANSPARENT`（由 `OverlayManager.open()` 统一加） |

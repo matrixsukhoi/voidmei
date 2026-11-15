@@ -1,5 +1,8 @@
 package prog;
 
+import java.awt.Window;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -11,6 +14,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import ui.base.DraggableOverlay;
+import ui.util.NativeWindowStyle;
 
 /**
  * Manages overlay lifecycle: creation, initialization, and disposal.
@@ -143,6 +147,26 @@ public class OverlayManager {
             // entry.key);
             entry.reinitializer.accept(entry.instance);
         }
+    }
+
+    /**
+     * 游戏态 overlay 统一鼠标穿透，让点击落到下面的游戏窗口。
+     *
+     * <p>只对游戏态调用：预览态窗口要保持拖拽与控件交互。BaseOverlay 的 run 循环
+     * 是异步 setVisible，首次显示用 componentShown 兜底；扩展样式跟随 HWND 保留，
+     * 失焦隐藏/恢复不需要重设。
+     */
+    private static void applyClickThroughForGameMode(Object overlay) {
+        if (!(overlay instanceof Window))
+            return;
+        final Window window = (Window) overlay;
+        window.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent e) {
+                NativeWindowStyle.setClickThrough(window, true);
+            }
+        });
+        NativeWindowStyle.setClickThrough(window, true);
     }
 
     /**
@@ -313,6 +337,7 @@ public class OverlayManager {
             if (gameModeInitializer != null) {
                 gameModeInitializer.accept(instance);
             }
+            applyClickThroughForGameMode(instance);
 
             if (needsThread && instance instanceof Runnable) {
                 thread = new Thread((Runnable) instance);

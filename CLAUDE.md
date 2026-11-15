@@ -170,6 +170,7 @@ python script/build.py fmdata-upload
 - **阵亡语音告警抑制**：死亡回放期 `playerLive` 可能仍为 true，不能只用它判断；`Service.playerDeadOnMap` 由 map_obj 的 Player 图标判定（无图标/坐标越界），VoiceWarning 每轮检查该标志，阵亡后不跑告警检测、清 `fatalWarn`、并 `stopPlayback()` 停止仍在播放的 clip；重生找到 Player 图标后自动恢复
 - **僵尸窗口防护**：注册进 `AlwaysOnTopCoordinator` 的窗口必须在 `dispose()` 中 `unregisterOverlay(this)`，否则 `FocusMonitor.showAllOverlays()` 会复活已销毁窗口
 - **焦点抢占防护**：`setFocusable(false)` 必须在 `registerOverlay()` 之前；对话框用 `dialogWillShow()`/`dialogDidDismiss()` 挂起/恢复 alwaysOnTop
+- **游戏态 overlay 鼠标穿透**：`setFocusableWindowState(false)` 只防抢焦点，窗口矩形仍会吞鼠标；`OverlayManager.open()` 给游戏态窗口加 `WS_EX_TRANSPARENT`（`ui.util.NativeWindowStyle`，JNA），点击/滚轮才会落到游戏。预览态窗口不走 `open()`，保持可拖拽；`BaseOverlay.run` 异步首次显示由 `componentShown` 兜底，失焦隐藏/恢复无需重设（样式跟随 HWND）。非 Windows no-op
 - **托盘点击防重**：`Application` 用 `AtomicBoolean` CAS 防重复创建 Controller；`Controller.stop()` 清理顺序：关 overlay→退订事件→dispose MainForm→停 Service→存配置
 - **预览过期回调**：`Controller` 用 `AtomicLong previewGeneration` 防切换游戏模式后旧 EDT 回调复活预览 overlay
 - **预览 FM 回退**：预览模式走 `Controller.detectAndIdentify()`——先探测 8111 live 机型，拿不到回退配置的默认飞机，统一交 `FMManager.identify()`；仅 PREVIEW 状态触发
