@@ -740,7 +740,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	private int flap;
 	public boolean isDowningFlap;
 	private long flapCheck;
-	public double maximumThrRPM;
+	public volatile double maximumThrRPM;
 	// double maximumAllowedRPM;
 	private long checkMaxiumRPM;
 	public boolean getMaximumRPM;
@@ -1139,31 +1139,38 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	 * @param fm 本周期 FM 句柄快照（R1 下传）
 	 */
 	public void getMaximumRPM(FMHandle fm) {
+		// FM 可用时每周期刷新：FMManager 在换机加载期间仍保留旧机句柄，若像旧逻辑那样
+		// 只在 getMaximumRPM=false 时取一次，会把旧机 maxRPM 永久锁死（tempest 3701 →
+		// f4u-4b 实际 2800），导致 throttle 110、RPM 2781 也被误判为转速低并循环告警。
+		// 没有 FM 时才走下面的自适应学习（20 秒内估计最大转速）。
+		if (fm.blkx != null) {
+			// 换机加载中 current() 仍是旧机句柄：旧机 maxRPM 不是本机阈值，先置 0
+			// 暂不判 RPM（0 同时让低/高转速比较不成立），等新 FM READY 后再刷新。
+			String target = FMManager.getInstance().currentTargetName();
+			if (target != null && !target.equals(fm.name)) {
+				maximumThrRPM = 0;
+				getMaximumRPM = false;
+				return;
+			}
+			maximumThrRPM = fm.blkx.maxRPM;
+			getMaximumRPM = true;
+			return;
+		}
 		if (!getMaximumRPM) {
-			// R2 守卫: blkx 非 null 即 READY（等价旧版 null+valid 双判）
-			if (fm.blkx != null) {
-				// FM合法直接取FM
-				maximumThrRPM = fm.blkx.maxRPM;
-				// 使用最大允许RPM
-				// maximumThrRPM = fm.blkx.maxAllowedRPM;
-				// Application.debugPrint(maximumThrRPM);
-				getMaximumRPM = true;
-			} else {
-				// 自适应获得(无FM)
+			// 自适应获得(无FM)
 
-				// 获得最大转速，条件是以最大转速持续约20秒或者桨距
-				if (checkMaxiumRPM < 20000 / freq) {
-					if (sState.IAS > 50) {
-						if (sState.RPM >= maximumThrRPM) {
-							// Application.debugPrint(sState.RPM
-							// +","+maximumThrRPM);
-							maximumThrRPM = (ratio_1 * maximumThrRPM) + ratio * (sState.RPM);
-						}
-						checkMaxiumRPM++;
+			// 获得最大转速，条件是以最大转速持续约20秒或者桨距
+			if (checkMaxiumRPM < 20000 / freq) {
+				if (sState.IAS > 50) {
+					if (sState.RPM >= maximumThrRPM) {
+						// Application.debugPrint(sState.RPM
+						// +","+maximumThrRPM);
+						maximumThrRPM = (ratio_1 * maximumThrRPM) + ratio * (sState.RPM);
 					}
-				} else {
-					getMaximumRPM = true;
+					checkMaxiumRPM++;
 				}
+			} else {
+				getMaximumRPM = true;
 			}
 		}
 	}
