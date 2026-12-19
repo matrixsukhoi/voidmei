@@ -80,6 +80,29 @@ python script/replay_8111.py --capture build/flow_8111.jsonl.gz
 - `capture_8111.py`：**诊断用**。固定抓 `state`/`indicators`（默认 10Hz），解析 JSON 后统计 `-65535` 哨兵、字段缺失和异常时段，支持回车打时间标记；输出 `{"ts":epoch,"ep":...,"body":<parsed JSON>}`，不能直接喂 `replay_8111.py`。它会自动探测 `/state.json` 与 `/state` 两种路径，并显式禁用系统代理。
 - `capture_flow_8111.py`：**全流程回放用**。`/state`/`/indicators` 20Hz + `/map_obj.json`/`/map_info.json` 2Hz + `/map.img` 每张地图一次；输出 `{"t":ms,"ep":...,"port":8111,"ok":true,"body":"..."}`（`/map.img` 用 `b64`），请求失败/8111 不可用记 `ok:false`。回放端对 `ok:false` 直接断开连接，从而还原“没有 8111 数据”的时段；同一端点在两次抓包之间沿用上一条响应。
 
+### 运行中 JVM 状态探针（只读排障）
+
+8111 只反映接口原始值；要确认 VoidMei 自己**实际消费/缓存的值**（例如告警用的 `Service.maximumThrRPM`、`getMaximumRPM`、`playerLive`、`playerDeadOnMap`、`sState` 字段，`FMManager.current()` 的句柄/`blkx.maxRPM`，以及 `OverlayManager.entries["enableVoiceWarn"]` 里各 `VoiceAlert` 的 `isAct`/`lastTimePlay`），用 JDK8 Attach API 把只读 agent 挂到运行中的 JVM。工具在 `script/live_probe/`（`AttachProbe.java` + `LiveProbe.java` + `MANIFEST.MF`），只反射读字段，不改程序状态；输出追加到指定的 dump 文件，可隔几秒再挂一次对比 `lastTimePlay` 是否在推进。
+
+项目根目录下 PowerShell 流程（`$jdk` 是 javac 所在 JDK，需有 `lib/tools.jar`）：
+
+```powershell
+$jdk = Split-Path (Split-Path (Get-Command javac).Source)
+Get-CimInstance Win32_Process -Filter "Name='java.exe'" | Select-Object ProcessId,CommandLine   # 确认是 prog.Launcher 的 PID
+javac -encoding UTF-8 -cp "bin;dep/*" -d build/live_probe/classes script/live_probe/LiveProbe.java
+javac -encoding UTF-8 -cp "$jdk/lib/tools.jar" -d build/live_probe/classes script/live_probe/AttachProbe.java
+jar cfm build/live_probe/liveprobe.jar script/live_probe/MANIFEST.MF -C build/live_probe/classes LiveProbe.class
+java -cp "build/live_probe/classes;$jdk/lib/tools.jar" AttachProbe <PID> build/live_probe/liveprobe.jar build/live_probe/dump.txt
+Get-Content build/live_probe/dump.txt -Encoding UTF8
+```
+
+坑：
+
+- 目标 JVM 按 **Agent-Class 类名**缓存已加载的 agent 类；改了 `LiveProbe.java` 后再挂同名 agent 不会重载新代码。必须复制一份换新类名（连同 `MANIFEST.MF` 的 `Agent-Class` 重打 jar）或重启目标进程，再 attach。
+- PowerShell 5 别用 `Set-Content -Encoding UTF8` 生成 Java 源（带 BOM，javac 报非法字符 `\ufeff`）；用 `[IO.File]::WriteAllText(..., (New-Object Text.UTF8Encoding($false)))` 或直接写文件。命令行里的 `-Dfile.encoding=UTF-8` 要整体加引号，否则 PowerShell 会把它拆成主类名。
+- agent 依赖运行中程序的字段名（`Application.ctr → Controller.S`、`Service.httpClient/sState/sIndic`、`OverlayManager.entries` 的 `OverlayEntry.instance`、`VoiceWarning.alerts` 等）；字段改名/私有化后探针会打印 `<no field>`/`PROBE ERROR`，按当前源码调整探针而不是改被测逻辑。
+- 探针只用于观察；验证源码修复要重新编译并**重启 VoidMei** 载入新 `bin/`（正在运行的 JVM 不会因为磁盘 class 变了而更新）。
+
 ## 目录职责（单一来源架构）
 
 | 路径 | 角色 |
