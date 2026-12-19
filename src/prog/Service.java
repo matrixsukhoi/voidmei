@@ -2255,6 +2255,14 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	}
 
 	@Override
+	public double getEnginePower(int index) {
+		// 8111 的 "power N, hp" 逐台上报；越界同推力返回 -1
+		if (sState == null || index < 0 || index >= sState.engineNum)
+			return -1;
+		return sState.power[index];
+	}
+
+	@Override
 	public double getGear() {
 		return sState != null ? sState.gear : 0;
 	}

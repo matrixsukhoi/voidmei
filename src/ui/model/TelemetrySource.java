@@ -78,11 +78,14 @@ public interface TelemetrySource {
 
     double getThrust();
 
-    /** 8111 实报的发动机台数（0 = 无数据）；推力分台显示按此拆行 */
+    /** 8111 实报的发动机台数（0 = 无数据）；推力/功率分台显示按此拆行 */
     int getEngineCount();
 
     /** 第 index 台发动机（0 基）推力 Kgf；台数不足返回 -1（行隐藏） */
     double getEngineThrust(int index);
+
+    /** 第 index 台发动机（0 基）功率 Hp；台数不足返回 -1（行隐藏） */
+    double getEnginePower(int index);
 
     double getHorsePower();
 

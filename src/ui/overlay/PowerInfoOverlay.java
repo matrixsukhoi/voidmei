@@ -20,6 +20,8 @@ import ui.renderer.OverlayRenderer;
 public class PowerInfoOverlay extends FieldOverlay {
 	/** 推力分台显示开关（动力信息 → 显示设置） */
 	private static final String PER_ENGINE_KEY = "perEngineThrust";
+	/** 功率分台显示开关（动力信息 → 显示设置） */
+	private static final String PER_ENGINE_POWER_KEY = "perEnginePower";
 	private RowRendererRegistry registry;
 	private static final long serialVersionUID = 1L;
 
@@ -29,6 +31,8 @@ public class PowerInfoOverlay extends FieldOverlay {
 	private int builtEngineCount = -1;
 	/** 推力分台显示开关的快照（reinitConfig 时刷新，避免每帧读配置） */
 	private boolean perEngineMode = false;
+	/** 功率分台显示开关的快照（reinitConfig 时刷新，避免每帧读配置） */
+	private boolean perEnginePowerMode = false;
 
 	public PowerInfoOverlay() {
 		super();
@@ -42,22 +46,25 @@ public class PowerInfoOverlay extends FieldOverlay {
 	}
 
 	/**
-	 * 推力分台显示：合计推力行原地换成「推力1..N」，位置保持在功率下面；
-	 * 功率等其它字段不动。台数 = 8111 实报（预览态用 2 台演示）。
+	 * 分台显示：合计行原地换成「推力1..N」/「功率1..N」，位置保持原处；
+	 * 其它字段不动。台数 = 8111 实报（预览态用 2 台演示）。
 	 */
 	@Override
 	protected List<FieldDefinition> getFieldDefinitions() {
 		if (engineInfoConfig == null)
 			return null;
 		List<FieldDefinition> base = engineInfoConfig.getFieldDefinitions();
-		if (!isPerEngineActive())
+		if (!isPerEngineActive() && !isPerEnginePowerActive())
 			return base;
 		int n = perEngineRowCount();
 		List<FieldDefinition> defs = new ArrayList<>(base.size() + n);
 		for (FieldDefinition def : base) {
-			if ("getThrust".equals(def.key)) {
+			if ("getThrust".equals(def.key) && isPerEngineActive()) {
 				for (int i = 1; i <= n; i++)
 					defs.add(new FieldDefinition(engineThrustKey(i), "推力" + i, "Kgf", null, false, false, "500"));
+			} else if ("getHorsePower".equals(def.key) && isPerEnginePowerActive()) {
+				for (int i = 1; i <= n; i++)
+					defs.add(new FieldDefinition(enginePowerKey(i), "功率" + i, "Hp", null, false, false, "600"));
 			} else {
 				defs.add(def);
 			}
@@ -80,8 +87,17 @@ public class PowerInfoOverlay extends FieldOverlay {
 		return isPerEngineMode() && perEngineRowCount() >= 2;
 	}
 
+	/** 功率分台显示是否生效：开关开且实报台数 >= 2（单发不拆台） */
+	private boolean isPerEnginePowerActive() {
+		return perEnginePowerMode && perEngineRowCount() >= 2;
+	}
+
 	private static String engineThrustKey(int engineNo) {
 		return "engineThrust" + engineNo;
+	}
+
+	private static String enginePowerKey(int engineNo) {
+		return "enginePower" + engineNo;
 	}
 
 	/**
@@ -133,6 +149,7 @@ public class PowerInfoOverlay extends FieldOverlay {
 	public void reinitConfig() {
 		// 先刷新开关快照：下面 super.reinitConfig() 会经 getFieldDefinitions() 建字段
 		this.perEngineMode = config != null && "true".equals(config.getConfig(PER_ENGINE_KEY));
+		this.perEnginePowerMode = config != null && "true".equals(config.getConfig(PER_ENGINE_POWER_KEY));
 		if (overlaySettings != null) {
 			// Refresh Config object from latest data
 			this.engineInfoConfig = ui.model.EngineInfoConfig.createDefault(this.config,
@@ -171,7 +188,8 @@ public class PowerInfoOverlay extends FieldOverlay {
 	@Override
 	public void onFlightData(FlightDataEvent event) {
 		super.onFlightData(event);
-		if (isPerEngineMode() && service != null && service.getEngineCount() != builtEngineCount) {
+		if ((isPerEngineMode() || perEnginePowerMode) && service != null
+				&& service.getEngineCount() != builtEngineCount) {
 			builtEngineCount = service.getEngineCount();
 			javax.swing.SwingUtilities.invokeLater(() -> {
 				// 重建可能排在 dispose 之后，已销毁就不再动布局
@@ -181,13 +199,51 @@ public class PowerInfoOverlay extends FieldOverlay {
 		}
 	}
 
-	/** 逐台推力绑定：台数不足由定义阶段过滤，这里只绑存在的台 */
+	/** 逐台推力/功率绑定：台数不足由定义阶段过滤，这里只绑存在的台 */
 	private void bindPerEngineFields(ui.model.TelemetrySource s) {
 		int n = s.getEngineCount();
-		for (int i = 1; i <= n; i++) {
-			final int index = i - 1;
-			fieldManager.bind(engineThrustKey(i), () -> s.getEngineThrust(index), null, 0, null);
+		if (isPerEngineActive()) {
+			for (int i = 1; i <= n; i++) {
+				final int index = i - 1;
+				fieldManager.bind(engineThrustKey(i), () -> s.getEngineThrust(index), null, 0, null);
+			}
 		}
+		if (isPerEnginePowerActive()) {
+			// 逐台功率沿用合计行的显示口径（喷气机隐藏、<=0 显示 "-"），只在取值处换成单台
+			prog.config.ConfigLoader.RowConfig powerRow = engineInfoConfig.groupConfig != null
+					? findDataRow(engineInfoConfig.groupConfig.rows, "getHorsePower") : null;
+			for (int i = 1; i <= n; i++) {
+				final int index = i - 1;
+				final java.util.function.DoubleSupplier vs = () -> s.getEnginePower(index);
+				java.util.function.BooleanSupplier visibilitySupplier = null;
+				if (powerRow != null && powerRow.visibleWhen != null) {
+					final ui.util.VisibilityExpressionEvaluator ev =
+							new ui.util.VisibilityExpressionEvaluator(powerRow.visibleWhen, s);
+					visibilitySupplier = () -> ev.evaluate(vs.getAsDouble());
+				}
+				fieldManager.bind(enginePowerKey(i), vs, visibilitySupplier, 0, null);
+				if (powerRow != null && powerRow.naWhen != null) {
+					ui.model.DataField df = fieldManager.getField(enginePowerKey(i));
+					if (df != null)
+						df.naWhenEvaluator = new ui.util.VisibilityExpressionEvaluator(powerRow.naWhen, s);
+				}
+			}
+		}
+	}
+
+	/** 在数据行配置里按绑定方法名找原始行（拆分行要沿用它的 visible-when / na-when） */
+	private static prog.config.ConfigLoader.RowConfig findDataRow(
+			java.util.List<prog.config.ConfigLoader.RowConfig> rows, String property) {
+		if (rows == null)
+			return null;
+		for (prog.config.ConfigLoader.RowConfig row : rows) {
+			if ("DATA".equals(row.type) && property.equals(row.property))
+				return row;
+			prog.config.ConfigLoader.RowConfig found = findDataRow(row.children, property);
+			if (found != null)
+				return found;
+		}
+		return null;
 	}
 
 	// Manual loadPosition and saveCurrentPosition overrides removed.

@@ -34,12 +34,13 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 - **数据访问渠道**：高频数值走 `TelemetrySource`（`getAoA()`/`getIAS()` 等）；低频标志走 `event.getPayload()`（isJet/fatalWarn/mapGrid）；FM 配置直接读 `Blkx`（经 `FMManager.getInstance().current()`）
 - 配置经 `c.getConfigProvider()`，位置保存经 `OverlaySettings.saveWindowPosition()`；禁止把 config 强转 Controller
 
-## 动力信息推力分台显示（PowerInfoOverlay）
+## 动力信息推力/功率分台显示（PowerInfoOverlay）
 
-- 开关 `perEngineThrust`（面板 → 新建的「显示设置」分组，默认关）。开启后按 8111 实报台数（`TelemetrySource.getEngineCount()`）把「推力」合计行**原地**换成「推力1..N」：在 `getFieldDefinitions()` 里按 key 替换，字段位置留在功率下面，**不要追加到字段列表末尾**（会把推力整行挪到面板底部）。功率及其它字段完全不动；单发机型（<2 台）不拆台。
-- **行数不要写进 ui_layout.cfg 静态 item**：字段数一旦固定，开关关闭时面板底部会永久留空行，四发机型也放不下。台数变化（换机型/退局）由 `onFlightData` 比对 `builtEngineCount` 触发 `reinitConfig()` 重算窗口高度，只在台数真的变了时重建。
-- 逐台数据只有推力 `thrust N, kgs`；功率、转速、桨距、进气压、温度等 8111 只给合计或 1 号机（`State` 单值字段），不要假装有分台数据。
-- 预览态没有 Service：`perEngineRowCount()` 固定按 2 台演示，靠 `previewValue` 显示演示值。
+- 两个独立开关（面板「显示设置」分组，默认都关）：`perEnginePower`「功率分台显示」、`perEngineThrust`「推力分台显示」。开启后按 8111 实报台数（`TelemetrySource.getEngineCount()`）把对应的「推力」/「功率」合计行**原地**换成「推力1..N」/「功率1..N」：在 `getFieldDefinitions()` 里按 key 替换，字段位置保持原处（推力留在功率下面），**不要追加到字段列表末尾**。另一个合计行及实功率等其它字段完全不动；单发机型（<2 台）不拆台。**设置页开关顺序要和面板数据行顺序一致：功率在前、推力在后**。
+- **行数不要写进 ui_layout.cfg 静态 item**：字段数一旦固定，开关关闭时面板底部会永久留空行，多发动机机型也放不下。台数变化（换机型/退局）由 `onFlightData` 比对 `builtEngineCount` 触发 `reinitConfig()` 重算窗口高度，只在台数真的变了时重建（任一开关开着都要检查）。
+- 8111 的逐台数据：推力 `thrust N, kgs` → `State.thrust[]` → `TelemetrySource.getEngineThrust(index)`；功率 `power N, hp` → `State.power[]` → `TelemetrySource.getEnginePower(index)`。转速、桨距、进气压、温度等仍只有 1 号机或合计，不要假装有分台数据。
+- 逐台功率行沿用原「功率」行的 `:visible-when` / `:na-when`（从 `groupConfig.rows` 里按 `getHorsePower` 找到原行后在 `bindPerEngineFields()` 里绑定）：喷气机仍隐藏、`<=0` 或哨兵值显示 "-"。新增分台字段时别漏了这层口径。
+- 预览态没有 Service：`perEngineRowCount()` 固定按 2 台演示，靠 `previewValue` 显示演示值（分台推力 500、分台功率 600）。
 
 ## MiniHUD 特有架构
 
