@@ -177,45 +177,7 @@ public abstract class FieldOverlay extends DraggableOverlay implements FlightDat
             for (DataField field : fieldManager.getFields()) {
                 // Determine if we should process this field (Legacy vs Zero-GC)
                 if (field.valueSupplier != null) {
-                    // ZERO-GC PATH
-                    // 1. Fetch value first (needed for visibilitySupplier expression evaluation)
-                    double val = field.valueSupplier.getAsDouble();
-
-                    // 2. Determine visibility from supplier
-                    // visibilitySupplier 现在可能包含 :visible-when 表达式的求值逻辑，
-                    // 会自动处理引擎类型判断、值比较等复杂条件
-                    boolean visible = (field.visibilitySupplier == null) || field.visibilitySupplier.getAsBoolean();
-                    field.visible = visible;
-
-                    // 3. Dynamic Precision via Supplier
-                    if (field.precisionSupplier != null) {
-                        int newPrecision = field.precisionSupplier.getAsInt();
-                        if (newPrecision != field.precision) {
-                            field.precision = newPrecision;
-                        }
-                    }
-
-                    // 4. Dynamic Unit via Supplier
-                    if (field.unitSupplier != null) {
-                        String newUnit = field.unitSupplier.get();
-                        if (newUnit != null && !newUnit.equals(field.unit)) {
-                            field.setUnit(newUnit);
-                        }
-                    }
-
-                    // 5. Format if visible
-                    if (field.visible) {
-                        // 5a. 检查 :na-when 条件（条件满足时显示 "-" 而非数值）
-                        if (field.naWhenEvaluator != null && field.naWhenEvaluator.evaluate(val)) {
-                            // NA 条件满足，显示 "-"
-                            field.buffer[0] = '-';
-                            field.length = 1;
-                        } else if ("TIME_MM_SS".equals(field.format)) {
-                            field.length = ui.util.FastNumberFormatter.formatTime(val, field.buffer);
-                        } else {
-                            field.length = ui.util.FastNumberFormatter.format(val, field.buffer, field.precision);
-                        }
-                    }
+                    updateBoundField(field);
                 } else {
                     // LEGACY PATH
                     // Legacy path visibility is handled inside updateField ->
@@ -238,6 +200,62 @@ public abstract class FieldOverlay extends DraggableOverlay implements FlightDat
             }
         });
 
+    }
+
+    /** 零 GC 字段求值：可见性/精度/单位 + char[] 缓冲格式化。 */
+    private void updateBoundField(DataField field) {
+        // 1. Fetch value first (needed for visibilitySupplier expression evaluation)
+        double val = field.valueSupplier.getAsDouble();
+
+        // 2. Determine visibility from supplier
+        // visibilitySupplier 现在可能包含 :visible-when 表达式的求值逻辑，
+        // 会自动处理引擎类型判断/值比较等复杂条件
+        field.visible = (field.visibilitySupplier == null) || field.visibilitySupplier.getAsBoolean();
+
+        // 3. Dynamic Precision via Supplier
+        if (field.precisionSupplier != null) {
+            int newPrecision = field.precisionSupplier.getAsInt();
+            if (newPrecision != field.precision) {
+                field.precision = newPrecision;
+            }
+        }
+
+        // 4. Dynamic Unit via Supplier
+        if (field.unitSupplier != null) {
+            String newUnit = field.unitSupplier.get();
+            if (newUnit != null && !newUnit.equals(field.unit)) {
+                field.setUnit(newUnit);
+            }
+        }
+
+        // 5. Format if visible
+        if (field.visible) {
+            // 5a. 检查 :na-when 条件（条件满足时显示 "-" 而非数值）
+            if (field.naWhenEvaluator != null && field.naWhenEvaluator.evaluate(val)) {
+                field.buffer[0] = '-';
+                field.length = 1;
+            } else if ("TIME_MM_SS".equals(field.format)) {
+                field.length = ui.util.FastNumberFormatter.formatTime(val, field.buffer);
+            } else {
+                field.length = ui.util.FastNumberFormatter.format(val, field.buffer, field.precision);
+            }
+        }
+    }
+
+    /**
+     * 重算单个已绑定字段。供没有 FlightDataEvent 时仍需走时的字段使用
+     * （如飞行信息里的出生计时）；只在 EDT 上调用，由调用方按需 repaint。
+     */
+    protected boolean refreshBoundField(String key) {
+        if (fieldManager == null || key == null) {
+            return false;
+        }
+        DataField field = fieldManager.getField(key);
+        if (field != null && field.valueSupplier != null) {
+            updateBoundField(field);
+            return true;
+        }
+        return false;
     }
 
     // --- Legacy Compatibility ---

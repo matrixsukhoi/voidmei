@@ -50,6 +50,22 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	 * 死亡回放期 playerLive 可能仍为 true，语音告警用本标志收口。
 	 */
 	public volatile boolean playerDeadOnMap = true;
+	/**
+	 * 出生计时起点（System.nanoTime）；0=未出生/已重置。
+	 * 口径是存活时间：出生开始，阵亡或 J3 退局后归零。
+	 */
+	private volatile long spawnTimerStartNanos;
+	/**
+	 * 出生计时专用的地图存活判定，只由 map poll 的 Player 图标更新。
+	 * 不复用 playerLive/playerDeadOnMap：机场补给会 resetvaria()、停机可能被
+	 * 判成 crash/stop，它们会临时清掉标志，但不是阵亡/J3，不能重置计时。
+	 */
+	private volatile boolean spawnAliveOnMap;
+	/**
+	 * 退出信号（Controller.stop() 置位）：轮询循环尽快结束。
+	 * 只靠 Thread.interrupt 不够——恢复分支的 sleep 会把中断吞掉，线程会一直活着。
+	 */
+	private volatile boolean stopRequested;
 	public double energyJKg;
 	public double prevEnergyJKg;
 	public long calcPeriod;
@@ -255,6 +271,36 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	/** 阵亡/观战/不在图上（由 map_obj 判定）；语音告警等消费方用。 */
 	public boolean isPlayerDeadOnMap() {
 		return playerDeadOnMap;
+	}
+
+	/** 当前连续在场周期的出生计时起点（System.nanoTime）；0 表示未出生/已重置。 */
+	public long getSpawnTimerStartNanos() {
+		return spawnTimerStartNanos;
+	}
+
+	@Override
+	public double getSpawnTimerSeconds() {
+		long start = spawnTimerStartNanos;
+		if (start == 0L) {
+			return -1.0;
+		}
+		long elapsed = System.nanoTime() - start;
+		return elapsed > 0L ? elapsed / 1_000_000_000.0 : 0.0;
+	}
+
+	/**
+	 * 同步出生计时器：地图上有 Player 图标即存活，直到阵亡/J3 后图标消失才归零。
+	 * 机场维修、加油、补弹期间图标仍在，计时持续累计。
+	 */
+	private void updateSpawnTimer() {
+		if (spawnAliveOnMap) {
+			if (spawnTimerStartNanos == 0L) {
+				spawnTimerStartNanos = System.nanoTime();
+			}
+		} else {
+			// 阵亡/退局（或连接断开后地图无 Player 图标）：归零，重生重新开始
+			spawnTimerStartNanos = 0L;
+		}
 	}
 
 	public static final String pressureUnit = "Ata";
@@ -1852,6 +1898,8 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 			c.S4toS1();
 			prog.util.Logger.debug("Service", "Waiting for game connection (8111/9222)...");
 		}
+		// 出生/阵亡判定都在本周期完成后再同步计时器
+		updateSpawnTimer();
 		if (conState == -1) {
 			// 端口连接可能有问题，切换端口
 			// Application.debugPrint("切换端口\n");
@@ -1862,7 +1910,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	@Override
 	public void run() {
 		// Main polling loop with exception recovery
-		while (true) {
+		while (!stopRequested) {
 			try {
 				currentTimeMs = System.currentTimeMillis();
 				long diffTime = currentTimeMs - lastMainLoopTimeMs;
@@ -1904,6 +1952,8 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 					// 返回整张图的机场；此时坐标不可信，直接清空面板。
 					boolean playerDead = MapObj.isPlayerDead(httpClient.strMapObj, loc);
 					playerDeadOnMap = playerDead;
+					// 出生计时只看地图上的 Player 图标，不受补给 resetvaria 等内部标志抖动影响
+					spawnAliveOnMap = !playerDead;
 					MapObj.getPlayerDir(httpClient.strMapObj, dir);
 					// 飞行记录：记录频率 = 地图轮询频率（坐标只在这时更新）
 					prog.recording.FlightRecorder rec = c != null ? c.recorder : null;
@@ -1935,13 +1985,25 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				prog.util.Logger.error("Service", "Service error: " + e.getClass().getSimpleName() + " at " +
 					(e.getStackTrace().length > 0 ? e.getStackTrace()[0] : "unknown"));
 				e.printStackTrace();
+				// 退出中不再重试，否则 stop() 之后仍会每秒刷错误日志
+				if (stopRequested)
+					break;
 				try {
 					Thread.sleep(1000);
 				} catch (InterruptedException ignored) {
-					// Ignore interrupt during recovery sleep
+					// 退出流程的 interrupt：直接结束循环，不要吞掉中断继续跑
+					break;
 				}
 			}
 		}
+	}
+
+	/**
+	 * 请求停止轮询线程（Controller.stop() 在把 S 置 null 前调用）。
+	 * 只发一次信号；线程在下一轮循环/恢复分支自行退出。
+	 */
+	public void requestStop() {
+		stopRequested = true;
 	}
 
 	/**
@@ -2167,7 +2229,22 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 	@Override
 	public double getThrust() {
-		return sState != null ? sState.thrust[0] : 0;
+		// 推力 = 全部发动机合计（多发喷气只取 1 号机会漏掉其它发动机；
+		// v1.581 零GC绑定把原来的 sTotalThr 换成了单发 thrust[0]，2026-12 修回）
+		return sState != null ? sState.totalThr : 0;
+	}
+
+	@Override
+	public int getEngineCount() {
+		return sState != null ? sState.engineNum : 0;
+	}
+
+	@Override
+	public double getEngineThrust(int index) {
+		// 越界返回 -1: 面板按台拆行时用它隐藏多余的发动机行
+		if (sState == null || index < 0 || index >= sState.engineNum)
+			return -1;
+		return sState.thrust[index];
 	}
 
 	@Override

@@ -34,6 +34,13 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 - **数据访问渠道**：高频数值走 `TelemetrySource`（`getAoA()`/`getIAS()` 等）；低频标志走 `event.getPayload()`（isJet/fatalWarn/mapGrid）；FM 配置直接读 `Blkx`（经 `FMManager.getInstance().current()`）
 - 配置经 `c.getConfigProvider()`，位置保存经 `OverlaySettings.saveWindowPosition()`；禁止把 config 强转 Controller
 
+## 动力信息推力分台显示（PowerInfoOverlay）
+
+- 开关 `perEngineThrust`（面板 → 新建的「显示设置」分组，默认关）。开启后按 8111 实报台数（`TelemetrySource.getEngineCount()`）把「推力」合计行**原地**换成「推力1..N」：在 `getFieldDefinitions()` 里按 key 替换，字段位置留在功率下面，**不要追加到字段列表末尾**（会把推力整行挪到面板底部）。功率及其它字段完全不动；单发机型（<2 台）不拆台。
+- **行数不要写进 ui_layout.cfg 静态 item**：字段数一旦固定，开关关闭时面板底部会永久留空行，四发机型也放不下。台数变化（换机型/退局）由 `onFlightData` 比对 `builtEngineCount` 触发 `reinitConfig()` 重算窗口高度，只在台数真的变了时重建。
+- 逐台数据只有推力 `thrust N, kgs`；功率、转速、桨距、进气压、温度等 8111 只给合计或 1 号机（`State` 单值字段），不要假装有分台数据。
+- 预览态没有 Service：`perEngineRowCount()` 固定按 2 台演示，靠 `previewValue` 显示演示值。
+
 ## MiniHUD 特有架构
 
 组件化而非列表渲染：`MinimalHUDContext`（不可变快照，reinitConfig 时重建）+ `HUDCalculator`（Service 线程预计算 HUDData）+ 自由画布场景 + 原子 `HUDComponent[]`。HUDData 在 Service 线程预计算后才发布事件，EDT 只消费（降延迟 40-60ms）。组件细节见 `../component/CLAUDE.md`。
@@ -45,6 +52,8 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 **机场面板（画布组件，v1.587+）**：`airfield` 组件由 `AirfieldWidget` 包住 `MiniHudAirfieldPanel`，和普通组件一样进入 `miniHudLayout`/`scene`，可拖动、缩放、调图层、撤销与持久化；**不要再把面板放回 `MiniHUDOverlay` 特殊定位**。机场数据来自 `Service.airfields`（`MapObj` 每 10 个轮询周期解析 map_obj，按 `grid_size` 换算米制，过滤 600m 以下跑道），通过 `WidgetBuildContext.airfields` 注入；行数/宽度变化时组件首选尺寸变化，EDT 用 `scene.syncPreferredSizes()` 触发 `layoutAndFit()`，不要每帧重建字符串或重排窗口。配置项（箭头/全部或最近/最大显示数量/地图区域/友敌颜色/告警距离）是**该组件实例的布局属性**（`MiniHudProps.AIRFIELD_*`），`AirfieldWidget` 构造时从 `c.widget` 读取后传给 `configure()`；不要再从 `HUDSettings` 的全局键读。旧全局键由 `ConfigManager.seedAirfieldSettings()` 升级时迁入布局文档。预览态用 `MiniHudPreviewData` 演示行，游戏态用 `Service.airfields`。箭头是矢量绘制，不依赖字体含箭头字形；**必须用浮点 `Path2D` 画柄和三角**，整数坐标四舍五入会让箭头底边中点偏离柄轴线，出现“头歪一点”的像素错位。**只有敌军机场告警**：文字颜色保持不变，整行画琥珀色方框并按系统时钟 400ms 相位闪烁。`Service.airfields` 在阵亡/观战/无 Player 图标时会被清空，组件随下一次数据更新隐藏。
 
 准星已拆为独立 `CrosshairOverlay`（配置面板「准星」）。它的面板 x/y 表示**窗口中心**（不是左上角），改大小时围绕中心缩放；`saveCurrentPosition()` 也存中心点。`CrosshairGauge` 矢量臂自然外接 `2×width`，开窗按此留 padding。「准星设置」里的「居中到屏幕中心」按钮（`ButtonRowRenderer` 的 `centerCrosshair`）把相对坐标写回 (0.5, 0.5)，再对活动实例调 `reinitConfig()`；准星未启用没有实例时只落盘位置、下次显示生效。这个按钮不新增配置键，**不要**给它加 `.withInterest()` 键。
+
+**飞行信息 · 出生计时（2026-12）**：按用户要求，出生计时**只作为「飞行信息」面板内的一行数据**（`ui_layout.cfg` 数据开关组，`getSpawnTimerSeconds`，`TIME_MM_SS`），**不要再做独立 overlay/独立面板**。`FlightInfoOverlay` 的 `onFlightData` 仍走 `FieldOverlay.updateBoundField()`；另外它有一个 EDT 上的 `javax.swing.Timer`（200ms，`dispose()` 必停）调用 `FieldOverlay.refreshBoundField(key)` 只重算这个字段——无效帧期间没有 FlightDataEvent，纯事件驱动会让阵亡/退局后的出生计时冻结在旧值。`reinitConfig()` 重建字段后要重置秒数缓存并立即刷新一次，否则无事件时停在新字段的预览值。预览无 Service，保留配置里的 previewValue（`14'37`）；游戏态未出生/重置由 `formatTime(-1)` 显示 `--'--`。
 
 ## 性能
 

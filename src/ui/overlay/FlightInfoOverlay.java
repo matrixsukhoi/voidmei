@@ -16,9 +16,13 @@ import ui.renderer.OverlayRenderer;
  */
 public class FlightInfoOverlay extends FieldOverlay {
 	private static final long serialVersionUID = 6759127498151892589L;
+	private static final String SPAWN_TIMER_FIELD = "getSpawnTimerSeconds";
+	private static final int SPAWN_TIMER_TICK_MS = 200;
 
 	private FlightInfoConfig flightInfoConfig;
 	private ui.model.TelemetrySource service;
+	private javax.swing.Timer spawnTimerTicker;
+	private int lastSpawnTimerSeconds = Integer.MIN_VALUE;
 
 	public FlightInfoOverlay() {
 		super();
@@ -60,6 +64,7 @@ public class FlightInfoOverlay extends FieldOverlay {
 
 		if (s != null) {
 			setVisible(true);
+			startSpawnTimerTicker();
 		}
 	}
 
@@ -106,6 +111,45 @@ public class FlightInfoOverlay extends FieldOverlay {
 			bindDynamicFields(this.service, groupConfig.rows);
 			repaint();
 		}
+		// 重建字段后立即刷新一次出生计时，避免无 FlightDataEvent 时停在预览演示值
+		lastSpawnTimerSeconds = Integer.MIN_VALUE;
+		refreshSpawnTimer();
+	}
+
+	/**
+	 * 出生计时不需要等 FlightDataEvent：无效帧期间没有事件，纯事件驱动会让阵亡后
+	 * 的显示停在旧值。EDT 定时器只重算这一个字段，显示秒数变化才重绘。
+	 */
+	private void startSpawnTimerTicker() {
+		if (spawnTimerTicker == null) {
+			spawnTimerTicker = new javax.swing.Timer(SPAWN_TIMER_TICK_MS, e -> refreshSpawnTimer());
+			spawnTimerTicker.setRepeats(true);
+		}
+		spawnTimerTicker.start();
+	}
+
+	private void refreshSpawnTimer() {
+		if (service == null) {
+			return;
+		}
+		double seconds = service.getSpawnTimerSeconds();
+		int whole = seconds < 0 ? -1 : (int) seconds;
+		if (whole == lastSpawnTimerSeconds) {
+			return;
+		}
+		lastSpawnTimerSeconds = whole;
+		if (refreshBoundField(SPAWN_TIMER_FIELD) && panel != null) {
+			panel.repaint();
+		}
+	}
+
+	@Override
+	public void dispose() {
+		if (spawnTimerTicker != null) {
+			spawnTimerTicker.stop();
+			spawnTimerTicker = null;
+		}
+		super.dispose();
 	}
 
 	private void bindDynamicFields(ui.model.TelemetrySource s,

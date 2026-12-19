@@ -1,7 +1,9 @@
 package ui.overlay;
 
+import java.util.ArrayList;
 import java.util.List;
 
+import prog.event.FlightDataEvent;
 import ui.base.FieldOverlay;
 import ui.layout.renderer.RowRendererRegistry;
 import ui.model.FieldDefinition;
@@ -16,11 +18,17 @@ import ui.renderer.OverlayRenderer;
  * Uses EngineInfoConfig for configuration and field definitions.
  */
 public class PowerInfoOverlay extends FieldOverlay {
+	/** 推力分台显示开关（动力信息 → 显示设置） */
+	private static final String PER_ENGINE_KEY = "perEngineThrust";
 	private RowRendererRegistry registry;
 	private static final long serialVersionUID = 1L;
 
 	private EngineInfoConfig engineInfoConfig;
 	private ui.model.TelemetrySource service;
+	/** 当前逐台行是按几台发动机构建的（-1 = 还没构建过） */
+	private int builtEngineCount = -1;
+	/** 推力分台显示开关的快照（reinitConfig 时刷新，避免每帧读配置） */
+	private boolean perEngineMode = false;
 
 	public PowerInfoOverlay() {
 		super();
@@ -33,11 +41,47 @@ public class PowerInfoOverlay extends FieldOverlay {
 		return new BOSStyleRenderer();
 	}
 
+	/**
+	 * 推力分台显示：合计推力行原地换成「推力1..N」，位置保持在功率下面；
+	 * 功率等其它字段不动。台数 = 8111 实报（预览态用 2 台演示）。
+	 */
 	@Override
 	protected List<FieldDefinition> getFieldDefinitions() {
 		if (engineInfoConfig == null)
 			return null;
-		return engineInfoConfig.getFieldDefinitions();
+		List<FieldDefinition> base = engineInfoConfig.getFieldDefinitions();
+		if (!isPerEngineActive())
+			return base;
+		int n = perEngineRowCount();
+		List<FieldDefinition> defs = new ArrayList<>(base.size() + n);
+		for (FieldDefinition def : base) {
+			if ("getThrust".equals(def.key)) {
+				for (int i = 1; i <= n; i++)
+					defs.add(new FieldDefinition(engineThrustKey(i), "推力" + i, "Kgf", null, false, false, "500"));
+			} else {
+				defs.add(def);
+			}
+		}
+		return defs;
+	}
+
+	/** 推力分台显示开关是否开启（快照，reinitConfig 时刷新） */
+	private boolean isPerEngineMode() {
+		return perEngineMode;
+	}
+
+	/** 按台显示的行数：游戏实报台数；预览态没有 Service，用 2 台演示 */
+	private int perEngineRowCount() {
+		return service != null ? service.getEngineCount() : 2;
+	}
+
+	/** 单发机型不拆台（和合计等价，保持原标签） */
+	private boolean isPerEngineActive() {
+		return isPerEngineMode() && perEngineRowCount() >= 2;
+	}
+
+	private static String engineThrustKey(int engineNo) {
+		return "engineThrust" + engineNo;
 	}
 
 	/**
@@ -87,6 +131,8 @@ public class PowerInfoOverlay extends FieldOverlay {
 	 */
 	@Override
 	public void reinitConfig() {
+		// 先刷新开关快照：下面 super.reinitConfig() 会经 getFieldDefinitions() 建字段
+		this.perEngineMode = config != null && "true".equals(config.getConfig(PER_ENGINE_KEY));
 		if (overlaySettings != null) {
 			// Refresh Config object from latest data
 			this.engineInfoConfig = ui.model.EngineInfoConfig.createDefault(this.config,
@@ -112,7 +158,35 @@ public class PowerInfoOverlay extends FieldOverlay {
 		prog.config.ConfigLoader.GroupConfig groupConfig = engineInfoConfig.groupConfig;
 		if (groupConfig != null && service != null) {
 			bindDynamicFields(service, groupConfig.rows);
+			bindPerEngineFields(service);
 			repaint();
+		}
+		builtEngineCount = perEngineRowCount();
+	}
+
+	/**
+	 * 飞行中台数变化（首次拿到数据/换机型/退局）后按新台数重建字段与窗口高度。
+	 * 只在台数真的变了时重建，避免每帧动布局。
+	 */
+	@Override
+	public void onFlightData(FlightDataEvent event) {
+		super.onFlightData(event);
+		if (isPerEngineMode() && service != null && service.getEngineCount() != builtEngineCount) {
+			builtEngineCount = service.getEngineCount();
+			javax.swing.SwingUtilities.invokeLater(() -> {
+				// 重建可能排在 dispose 之后，已销毁就不再动布局
+				if (isDisplayable())
+					reinitConfig();
+			});
+		}
+	}
+
+	/** 逐台推力绑定：台数不足由定义阶段过滤，这里只绑存在的台 */
+	private void bindPerEngineFields(ui.model.TelemetrySource s) {
+		int n = s.getEngineCount();
+		for (int i = 1; i <= n; i++) {
+			final int index = i - 1;
+			fieldManager.bind(engineThrustKey(i), () -> s.getEngineThrust(index), null, 0, null);
 		}
 	}
 

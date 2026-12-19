@@ -16,10 +16,15 @@
 # 历史上发现的容易踩坑的地方:
  - 直升机有的有可释放起落架, 有的是固定起落架
  - 战雷 8111 状态转换窗口的退化帧形态 (2026-09-25 真机抓包, f4u-4b): 选机/载入/RTB 期 state 发单键 `{"valid": false}` 空壳帧; 载入后有一段幽灵帧 (state 是上一局冻结的全量真数据, indicators 只剩 3 键 type=dummy_plane, 靠 DUMMY_PLANE 检查挡住); 空中出生从按出击到出生 ~17 秒是 27 键占位帧 (缺 AoA/AoS/Ny/水温, IAS=0/RPM=600, indicators 温度=-273.15 绝对零度); RTB 后 Ny/AoA/AoS 可单独缺失十几秒; J3 后 ~11 秒仍是真实值 (死亡回放, 油门残留/RPM 衰减), 哨兵守卫拦不住, 由死亡检测收口。防线: State/Indicators isSingleKeyFrame 丢弃空壳帧、playerLive 类判定用 >0、VoiceWarning 各告警消费原始字段前加哨兵守卫、formatDataAsStrings 哨兵显示 "-"。**已拍板不做**: 出生等待占位帧的整帧丢弃——"哪个机型在什么时机缺哪些键"是战雷侧实现行为, 无契约可依 (机型间也无等价类可言, 先例: P-63 无 RPM throttle 键), 抽样归纳不出可靠判据, 收益小不投入。新增消费 8111 原始字段的判断必须防哨兵值
+ - 8111 每发字段的口径分两类, 需求/修复时先确认要哪一种: **推力、功率 = 全部发动机合计** (`State.totalThr` / `Service.updateEngineState` 按 engineNum 累加); **转速、桨距角、进气压、水温、油温、油门、混合比、散热器、增压器 = 只解析 1 号机** (`State` 单值字段 + `RPM 1`/`manifold pressure 1`), 多发机型每个指标在 UI 上也只有一条。2026-12 修推力回归: v1.581 零GC绑定把原来的总量 `sTotalThr` 换成了单发 `thrust[0]`, 多发喷气只显示 1 号机推力 (v1.581~v1.587), 修复后 `getThrust()` = 全发合计。别照搬同类字段的来源
 
 # CLAUDE.md
 
 VoidMei 的开发指引。原则：只记录代码里看不出来的知识（命令、流程、契约、坑），不复述代码本身。
+
+## 协作约定（硬性）
+
+- **所有涉及 UI 的修改都必须先和用户对齐**：是否新面板、放进哪个已有面板、字段位置/标签/格式/交互/样式都先确认，不要自行新增独立面板或自创布局（2026-12 出生计时器返工：私自新增独立 overlay，被要求并回「飞行信息」）。
 
 ## 项目概览
 
@@ -164,10 +169,17 @@ python script/build.py fmdata-upload
 - **旧功能已删除**：`FlightLog`/`FlightAnalyzer`/`DrawFrame`/`DrawFrameSimpl` 及 `records/*.csv`、爬升/滚转/过载分析图全部移除。不要重新引入父子/曲线窗。
 - **已做离线端到端验证（2026-11-14 jf_17 全流程抓包，74s）**：`capture_flow_8111.py` 抓包 → `replay_8111.py` 回放 → 真实 `OneShotHttp`/`State`/`Indicators`/`MapInfo`/`MapObj` + `FlightRecorder` 无 GUI 驱动。菜单/坦克/无数据/阵亡期不写帧；阵亡 ~2s 收尾、重生开新；94 帧的 x/y、高度、IAS/TAS、姿态、舵面、油门、燃油等与抓包逐字段一致；`.wpr` 内嵌 1024×1024 底图与抓包字节一致；ACMI/CSV/FlatCSV 导出正确。真机 App 的 `calculate()` FM 派生列未完全覆盖（本地 `jf_17` 物理 FM 解析 NPE）。
 
+### 出生计时器（2026-12）
+
+- **在已有「飞行信息」面板里，不是独立 overlay**（用户明确要求）：`ui_layout.cfg` 的飞行信息「数据开关」组末尾加了一行 `数据`：「出生计时」→ `getSpawnTimerSeconds`，格式 `TIME_MM_SS`（显示 `MM'SS`，未出生/重置为 `--'--`），无单位，默认开、可随飞行信息一起开关；预览值 `14'37`。行数据来自 `Service`（实现 `TelemetrySource.getSpawnTimerSeconds()`，未出生/已重置返回 -1）。**不要为它再加独立面板/独立开关键**。
+- 计时口径是**存活时间**：第一次出生开始，同一局内一直累计，直到阵亡或 J3 退局才归 0，重生重新起点。**机场维修、加油、补弹、停机等待不重置**（用户 2026-12-20 明确）。实现上 `Service.updateSpawnTimer()` 只看 `spawnAliveOnMap`——只在 map poll 里由 `MapObj.isPlayerDead` 的结果更新；**不能复用 `playerLive`/`playerDeadOnMap`**：机场补给会触发 `resetvaria()` 清掉它们，停机也可能被 crash/stop 启发式判死，都会把维修中的计时误清零。计时起点 `spawnTimerStartNanos` 用 `System.nanoTime()` 单调时钟，地图 Player 图标确认最多带来一个地图轮询周期的滞后。出生判定不要自行加「占位帧/字段存在性」启发式（上文已拍板 8111 占位帧规则）。
+- 飞行信息是事件驱动的（`FlightDataBus`），而无效帧期间不发布事件：只靠事件会在阵亡/退局时把出生计时冻结在旧值。所以 `FlightInfoOverlay` 另有一个 EDT 上的 `javax.swing.Timer`（200ms，开始/停止随 init/dispose），通过 `FieldOverlay.refreshBoundField(key)` 用同一套零 GC 字段求值/格式化逻辑重算这一个字段，整数秒变化才 repaint；`reinitConfig()` 重建字段后会重置秒数缓存并立即刷新一次（否则刚从开关打开/重新绑定会停在预览值 14'37）。`onFlightData` 仍走 `FieldOverlay.updateBoundField()`，两者共用同一实现，不要复制格式化逻辑。
+
 ### 线程与窗口规则
 
 - **EDT 规则**：Swing 组件更新必须 `SwingUtilities.invokeLater`；事件可能在后台线程回调
 - **阵亡语音告警抑制**：死亡回放期 `playerLive` 可能仍为 true，不能只用它判断；`Service.playerDeadOnMap` 由 map_obj 的 Player 图标判定（无图标/坐标越界），VoiceWarning 每轮检查该标志，阵亡后不跑告警检测、清 `fatalWarn`、并 `stopPlayback()` 停止仍在播放的 clip；重生找到 Player 图标后自动恢复
+- **退出契约（2026-12 修）**：`Controller.stop()` 必须先 `S.requestStop()` 再 `S=null`/`S1.interrupt()`；`Service.run` 以 `stopRequested` 为循环退出条件，**恢复分支的 sleep 不得吞 interrupt**——旧实现吞掉后线程一直活着，退出后每秒在 `closepad()` 对已置 null 的 S 解引用刷 NPE、进程不退出。触发场景是**游戏模式中左键点托盘**（`Application` 调 `ctr.stop()` 后重建 Controller），旧 Service 线程没停干净。`S4toS1()` / `closepad()` 必须容忍 `S==null`（Service 线程可能比 stop() 晚一轮进入）
 - **僵尸窗口防护**：注册进 `AlwaysOnTopCoordinator` 的窗口必须在 `dispose()` 中 `unregisterOverlay(this)`，否则 `FocusMonitor.showAllOverlays()` 会复活已销毁窗口
 - **焦点抢占防护**：`setFocusable(false)` 必须在 `registerOverlay()` 之前；对话框用 `dialogWillShow()`/`dialogDidDismiss()` 挂起/恢复 alwaysOnTop
 - **游戏态 overlay 鼠标穿透**：`setFocusableWindowState(false)` 只防抢焦点，窗口矩形仍会吞鼠标；`OverlayManager.open()` 给游戏态窗口加 `WS_EX_TRANSPARENT`（`ui.util.NativeWindowStyle`，JNA），点击/滚轮才会落到游戏。预览态窗口不走 `open()`，保持可拖拽；`BaseOverlay.run` 异步首次显示由 `componentShown` 兜底，失焦隐藏/恢复无需重设（样式跟随 HWND）。非 Windows no-op

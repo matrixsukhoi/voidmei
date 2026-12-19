@@ -267,7 +267,8 @@ public class Controller {
 		// 状态4，游戏返回，返回至状态1
 		// P4 起本方法只服务"退出游戏"语义（processPollingCycle 的 sState/sIndic flag 丢失
 		// 与 8111 无数据两条路径仍在调用）；换机不再走此重启，改由 onAircraftChanged 轻量 swap
-		if (State == ControllerState.PREVIEW) {
+		// 退出竞态守卫: stop() 已把 S 置 null 后，Service 线程可能还在跑上一轮轮询，这里直接返回
+		if (State == ControllerState.PREVIEW && S != null) {
 			// Application.debugPrint("状态4，游戏退出，释放Service资源，返回至状态1");
 			// 不触发燃油低告警
 			// S.fuelPercent = 100;
@@ -377,7 +378,11 @@ public class Controller {
 
 	public void closepad() {
 		// 禁用焦点监控（会自动恢复被隐藏的overlay）
-		S.getFocusMonitor().setEnabled(false);
+		// 退出竞态下 stop() 可能已把 S 置 null，此时只做 overlay/记录收尾
+		Service service = S;
+		if (service != null) {
+			service.getFocusMonitor().setEnabled(false);
+		}
 
 		// Special case: AutoMeasure
 		if (Application.fmTesting && aM != null) {
@@ -655,7 +660,7 @@ public class Controller {
 				overlay -> ((PowerInfoOverlay) overlay).init(this, S, configService.getOverlaySettings("动力信息")),
 				overlay -> ((PowerInfoOverlay) overlay).initPreview(this, configService.getOverlaySettings("动力信息")),
 				overlay -> ((PowerInfoOverlay) overlay).reinitConfig(),
-				true).withInterest("fontName", "fontSize", "hudColumns", "S.");
+				true).withInterest("fontName", "fontSize", "hudColumns", "perEngineThrust", "S.");
 
 		// MiniHUDOverlay - supports preview
 		// HUDSettings 直接传入 init()，不通过 Controller 获取 configService（遵循解耦原则）
@@ -797,7 +802,12 @@ public class Controller {
 			M = null;
 		}
 
-		// 4. 清理Service线程
+		// 4. 清理Service线程: 先显式置停止位再 interrupt。
+		//    只靠 interrupt 不可靠——轮询若正处在恢复分支的 sleep，interrupt 会被吞掉，
+		//    线程继续跑并把已置 null 的 S 当活对象用（旧版每秒刷 closepad NPE、进程不退出）
+		if (S != null) {
+			S.requestStop();
+		}
 		S = null;
 		if (S1 != null) {
 			S1.interrupt();

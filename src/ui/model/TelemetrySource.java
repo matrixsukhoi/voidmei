@@ -59,6 +59,9 @@ public interface TelemetrySource {
 
     long getFuelTimeMili();
 
+    /** 出生计时秒数（单调时钟）；未出生/已重置返回 -1，由 TIME_MM_SS 格式显示 --'-- */
+    double getSpawnTimerSeconds();
+
     double getThrottle();
 
     double getRPM();
@@ -74,6 +77,12 @@ public interface TelemetrySource {
     double getEffHp();
 
     double getThrust();
+
+    /** 8111 实报的发动机台数（0 = 无数据）；推力分台显示按此拆行 */
+    int getEngineCount();
+
+    /** 第 index 台发动机（0 基）推力 Kgf；台数不足返回 -1（行隐藏） */
+    double getEngineThrust(int index);
 
     double getHorsePower();
 
