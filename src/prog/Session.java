@@ -7,6 +7,7 @@ import parser.Airfield;
 import parser.Indicators;
 import parser.MapView;
 import parser.State;
+import prog.calc.AlertRules;
 import prog.calc.FlightModel;
 import prog.fm.FMHandle;
 import prog.fm.FMManager;
@@ -16,7 +17,7 @@ import prog.frame.Var;
 import prog.util.Logger;
 
 /**
- * 把每轮的原始数据变成一份 {@link Frame}: 判定阶段、换机重置、推算、出生计时。
+ * 把每轮的原始数据变成一份 {@link Frame}: 判定阶段、换机重置、推算、告警、出生计时。
  * 不做网络 IO, 也不认识界面。
  */
 final class Session {
@@ -25,6 +26,7 @@ final class Session {
 	private Phase phase = Phase.OFFLINE;
 	private String aircraft = "";
 	private FlightModel model;
+	private AlertRules rules;
 	private boolean died;
 	/** 进入本局时的地图轮询次数; 之后的地图结果才算数 */
 	private int enteredAtPoll;
@@ -78,6 +80,7 @@ final class Session {
 		if (!i.type.equals(aircraft)) {
 			aircraft = i.type;
 			model = new FlightModel(pollMs);
+			rules = null;
 			died = false;
 		}
 		if (prev == Phase.FLYING && phase == Phase.DEAD) {
@@ -107,11 +110,20 @@ final class Session {
 			// 阵亡后地图仍会报机场, 但已经没有参照位置
 			out.airfields = airfields;
 		}
+		// 出错只损失没算完的部分, 本轮照常送出
+		guarded("推算", () -> model.update(s, i, fm, map.heading, nowMs, dtMs, out));
+		if (phase == Phase.FLYING) {
+			if (prev != Phase.FLYING || rules == null)
+				rules = new AlertRules();
+			guarded("告警", () -> out.alerts = rules.judge(out, dtMs));
+		}
+	}
+
+	private static void guarded(String what, Runnable step) {
 		try {
-			model.update(s, i, fm, map.heading, nowMs, dtMs, out);
+			step.run();
 		} catch (RuntimeException e) {
-			// 已算出的变量照常送出, 其余缺失
-			Logger.error("Session", "推算中断: " + e);
+			Logger.error("Session", what + "中断: " + e);
 		}
 	}
 }

@@ -1,8 +1,9 @@
 package prog;
 
-import prog.audio.VoiceWarning;
+import prog.audio.AlertPlayer;
 import prog.util.HttpHelper;
 import prog.fm.FMManager;
+import prog.frame.Frame;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -40,6 +41,9 @@ public class Controller implements ServiceHost {
 
 	/** 飞行记录器（游戏模式生命周期内存在；是否真正记录由 flightRecording 控制）。 */
 	public volatile FlightRecorder recorder;
+
+	/** 只在游戏模式下存在 */
+	private AlertPlayer alertPlayer;
 
 	// P2 清理: Blkx/loadedFMName/identifiedFMName/failedFMName 等九个 FM 状态字段
 	// 已由 prog.fm.FMManager 单一真相源取代——issue #55 死循环的根源清除
@@ -156,6 +160,16 @@ public class Controller implements ServiceHost {
 	@Override
 	public prog.config.HUDSettings hudSettings() {
 		return configService != null ? configService.getHUDSettings() : null;
+	}
+
+	@Override
+	public void onFrame(Frame f) {
+		Service service = S;
+		AlertPlayer player = alertPlayer;
+		if (service == null || player == null)
+			return;
+		player.accept(f);
+		service.fatalWarn = f.fatal() && AlertPlayer.enabled(configService);
 	}
 
 	@Override
@@ -632,6 +646,7 @@ public class Controller implements ServiceHost {
 			prog.util.Logger.info("Controller", "--------------------------------------------------");
 			prog.util.Logger.info("Controller", "ACTION: Starting Game Mode Services...");
 			prog.util.Logger.info("Controller", "--------------------------------------------------");
+			alertPlayer = new AlertPlayer(configService);
 			S = new Service(this);
 			S1 = new Thread(S);
 			/* 设置高优先级 */
@@ -724,15 +739,6 @@ public class Controller implements ServiceHost {
 				overlay -> ((GearFlapsOverlay) overlay).reinitConfig(),
 				false).withInterest("enablegearAndFlapsEdge", "fontSize");
 
-		// VoiceWarning - game mode only, no preview
-		overlayManager.registerWithStrategy("enableVoiceWarn",
-				() -> new VoiceWarning(),
-				overlay -> ((VoiceWarning) overlay).init(this, S),
-				null, // No preview initializer
-				null, // No re-initializer
-				true,
-				ActivationStrategy.config("enableVoiceWarn").and(ActivationStrategy.gameModeOnly()));
-
 		// FMUnpackedDataOverlay - per-field toggles via switch items in ui_layout.cfg
 		overlayManager.registerWithPreview("enableFMPrint",
 				() -> new FMUnpackedDataOverlay(),
@@ -815,6 +821,10 @@ public class Controller implements ServiceHost {
 			S.requestStop();
 		}
 		S = null;
+		if (alertPlayer != null) {
+			alertPlayer.close();
+			alertPlayer = null;
+		}
 		if (S1 != null) {
 			S1.interrupt();
 			S1 = null;

@@ -3,8 +3,10 @@ package prog.frame;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 import parser.Airfield;
+import prog.audio.VoiceAlertType;
 import prog.fm.FMHandle;
 
 /**
@@ -20,6 +22,8 @@ public final class Frame {
 	public final List<Airfield> airfields;
 	/** 玩家所在的地图网格, 如 C4 */
 	public final String mapGrid;
+	/** 本轮成立的告警; 阵亡或局外为空 */
+	public final Set<VoiceAlertType> alerts;
 	private final double[] values;
 	private final double[] thrust;
 	private final double[] power;
@@ -31,9 +35,22 @@ public final class Frame {
 		fm = b.fm;
 		airfields = b.airfields;
 		mapGrid = b.mapGrid;
+		alerts = b.alerts;
 		values = b.values.clone();
 		thrust = b.thrust;
 		power = b.power;
+	}
+
+	public boolean flying() {
+		return phase == Phase.FLYING;
+	}
+
+	/** 有危及飞机的告警 */
+	public boolean fatal() {
+		for (VoiceAlertType a : alerts)
+			if (a.isFatal())
+				return true;
+		return false;
 	}
 
 	/** 缺失返回 NaN */
@@ -72,6 +89,7 @@ public final class Frame {
 		public FMHandle fm = FMHandle.UNRESOLVED;
 		public List<Airfield> airfields = Collections.emptyList();
 		public String mapGrid = "--";
+		public Set<VoiceAlertType> alerts = Collections.emptySet();
 		private final double[] values = new double[Var.values().length];
 		private double[] thrust = NONE;
 		private double[] power = NONE;
@@ -94,6 +112,26 @@ public final class Frame {
 			this.thrust = thrust;
 			this.power = power;
 			return put(Var.ENGINE_COUNT, thrust.length);
+		}
+
+		public double get(Var v) {
+			return values[v.ordinal()];
+		}
+
+		public double get(Var v, double fallback) {
+			return has(v) ? get(v) : fallback;
+		}
+
+		public boolean is(Var v) {
+			return has(v) && get(v) != 0;
+		}
+
+		public boolean has(Var v) {
+			return !Double.isNaN(get(v));
+		}
+
+		public double firstEngineThrust() {
+			return thrust.length > 0 ? thrust[0] : Double.NaN;
 		}
 
 		public Frame build() {

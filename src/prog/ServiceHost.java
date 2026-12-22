@@ -1,6 +1,7 @@
 package prog;
 
 import prog.config.HUDSettings;
+import prog.frame.Frame;
 import prog.recording.FlightRecorder;
 
 /**
@@ -26,6 +27,9 @@ public interface ServiceHost {
 
 	/** 数据失效或连接断开，本次会话结束 */
 	void onSessionLost();
+
+	/** 每轮轮询结束时的完整结果, 在轮询线程上调用 */
+	void onFrame(Frame f);
 
 	/** MiniHUD 的告警阈值；没有界面时返回 null */
 	HUDSettings hudSettings();

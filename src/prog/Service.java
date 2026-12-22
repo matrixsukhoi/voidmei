@@ -1856,6 +1856,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		if (polled) {
 			boolean connected = !httpClient.strState.isEmpty() && !httpClient.strIndic.isEmpty();
 			frame = session.advance(connected, sState, sIndic, map, currentTimeMs, actualIntervalMs);
+			host.onFrame(frame);
 		}
 	}
 
