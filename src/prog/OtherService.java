@@ -130,7 +130,7 @@ public class OtherService implements Runnable {
 		dislmt = 1200;
 		SpeedCheckMili = System.currentTimeMillis();
 		mapi = new MapInfo();
-		mapi.init();
+
 		if (isgetmapObj) {
 			mapo = new MapObj();
 			mapo.init();

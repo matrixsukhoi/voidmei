@@ -39,11 +39,9 @@ public class Controller implements ServiceHost {
 	/** Generation counter for detecting stale preview callbacks */
 	private final AtomicLong previewGeneration = new AtomicLong(0);
 
-	/** 飞行记录器（游戏模式生命周期内存在；是否真正记录由 flightRecording 控制）。 */
-	public volatile FlightRecorder recorder;
-
-	/** 只在游戏模式下存在 */
+	/** 以下两个只在游戏模式下存在 */
 	private AlertPlayer alertPlayer;
+	private FlightRecorder recorder;
 
 	// P2 清理: Blkx/loadedFMName/identifiedFMName/failedFMName 等九个 FM 状态字段
 	// 已由 prog.fm.FMManager 单一真相源取代——issue #55 死循环的根源清除
@@ -169,12 +167,8 @@ public class Controller implements ServiceHost {
 		if (service == null || player == null)
 			return;
 		player.accept(f);
+		recorder.accept(f);
 		service.fatalWarn = f.fatal() && AlertPlayer.enabled(configService);
-	}
-
-	@Override
-	public FlightRecorder recorder() {
-		return recorder;
 	}
 
 	@Override
@@ -379,13 +373,6 @@ public class Controller implements ServiceHost {
 		// Open all registered overlays via OverlayManager
 		overlayManager.openAll();
 
-		// 飞行记录器：始终创建，是否真正记录由 FlightRecorder 每轮读取 flightRecording 决定
-		// （这样设置里中途开关也能即时生效，不需要重进对局）
-		if (recorder != null)
-			recorder.close();
-		prog.recording.RecordStore.cleanupTemp();
-		recorder = new FlightRecorder(S, configService);
-
 		// UI Thread (always runs)
 		uT = new UIThread(this);
 		uT1 = new Thread(uT);
@@ -413,12 +400,6 @@ public class Controller implements ServiceHost {
 
 		// Close all managed overlays via OverlayManager
 		overlayManager.closeAll();
-
-		// 飞行记录收尾（写盘失败只记日志，不影响退出流程）
-		if (recorder != null) {
-			recorder.close();
-			recorder = null;
-		}
 
 		// UI Thread
 		if (uT != null) {
@@ -648,6 +629,10 @@ public class Controller implements ServiceHost {
 			prog.util.Logger.info("Controller", "--------------------------------------------------");
 			alertPlayer = new AlertPlayer(configService);
 			S = new Service(this);
+			prog.recording.RecordStore.cleanupTemp();
+			Service service = S;
+			recorder = new FlightRecorder(configService,
+					key -> prog.recording.MapImageCache.get(key, service.getActiveDest()));
 			S1 = new Thread(S);
 			/* 设置高优先级 */
 			S1.setPriority(Thread.MAX_PRIORITY);
@@ -785,11 +770,6 @@ public class Controller implements ServiceHost {
 				overlayManager.closeAll();
 			}
 		}
-		// 兜底：非 PREVIEW 状态也保证记录收尾（幂等）
-		if (recorder != null) {
-			recorder.close();
-			recorder = null;
-		}
 
 		// 2. 取消事件订阅（防止重启时重复处理）
 		if (configChangedHandler != null) {
@@ -823,6 +803,7 @@ public class Controller implements ServiceHost {
 		S = null;
 		if (alertPlayer != null) {
 			alertPlayer.close();
+			recorder.close();
 			alertPlayer = null;
 		}
 		if (S1 != null) {

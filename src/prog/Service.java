@@ -1836,10 +1836,6 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 			// 出生计时只看地图上的 Player 图标，不受补给 resetvaria 等内部标志抖动影响
 			spawnAliveOnMap = !playerDead;
 			MapObj.getPlayerDir(httpClient.strMapObj, dir);
-			// 飞行记录：记录频率 = 地图轮询频率（坐标只在这时更新）
-			prog.recording.FlightRecorder rec = host.recorder();
-			if (rec != null)
-				rec.onMapTick(playerDead, mapinfo);
 			if (playerLive && !playerDead) {
 				List<MapObj.AirfieldRaw> raws = MapObj.parseAirfields(httpClient.strMapObj);
 				airfields = MapObj.resolveAirfields(raws, loc, mapinfo);
@@ -1850,7 +1846,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				airfields = Collections.emptyList();
 				resupplyDetector.reset();
 			}
-			map.info.update(httpClient.strMapInfo);
+			map.info = parser.MapInfo.parse(httpClient.strMapInfo);
 			map.update(httpClient.strMapObj);
 		}
 		if (polled) {

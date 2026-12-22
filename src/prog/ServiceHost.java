@@ -2,7 +2,6 @@ package prog;
 
 import prog.config.HUDSettings;
 import prog.frame.Frame;
-import prog.recording.FlightRecorder;
 
 /**
  * 轮询循环对外的全部依赖。{@link Controller} 是线上实现；
@@ -33,7 +32,4 @@ public interface ServiceHost {
 
 	/** MiniHUD 的告警阈值；没有界面时返回 null */
 	HUDSettings hudSettings();
-
-	/** 当前记录器；不在会话中时为 null */
-	FlightRecorder recorder();
 }

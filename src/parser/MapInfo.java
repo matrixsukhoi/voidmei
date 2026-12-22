@@ -100,8 +100,10 @@ public class MapInfo {
 
 	}
 
-	public void init() {
-
+	public static MapInfo parse(String json) {
+		MapInfo info = new MapInfo();
+		info.update(json);
+		return info;
 	}
 
 	public void update(String S) {

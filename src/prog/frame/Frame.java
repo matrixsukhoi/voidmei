@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 import parser.Airfield;
+import parser.MapInfo;
 import prog.audio.VoiceAlertType;
 import prog.fm.FMHandle;
 
@@ -22,6 +23,9 @@ public final class Frame {
 	public final List<Airfield> airfields;
 	/** 玩家所在的地图网格, 如 C4 */
 	public final String mapGrid;
+	public final MapInfo map;
+	/** 坐标来自第几次地图轮询; 变了才说明坐标是新的 */
+	public final int mapPoll;
 	/** 本轮成立的告警; 阵亡或局外为空 */
 	public final Set<VoiceAlertType> alerts;
 	private final double[] values;
@@ -35,6 +39,8 @@ public final class Frame {
 		fm = b.fm;
 		airfields = b.airfields;
 		mapGrid = b.mapGrid;
+		map = b.map;
+		mapPoll = b.mapPoll;
 		alerts = b.alerts;
 		values = b.values.clone();
 		thrust = b.thrust;
@@ -89,6 +95,8 @@ public final class Frame {
 		public FMHandle fm = FMHandle.UNRESOLVED;
 		public List<Airfield> airfields = Collections.emptyList();
 		public String mapGrid = "--";
+		public MapInfo map = new MapInfo();
+		public int mapPoll;
 		public Set<VoiceAlertType> alerts = Collections.emptySet();
 		private final double[] values = new double[Var.values().length];
 		private double[] thrust = NONE;

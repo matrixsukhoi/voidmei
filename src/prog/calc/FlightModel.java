@@ -339,7 +339,7 @@ public final class FlightModel {
 		double fuel = fuelOf(s, i);
 		boolean coarse = i.fuelnum == 0 || i.fuel[0] == 0;
 		out.put(Var.FUEL, raw(fuel)).put(Var.FUEL_RAW, raw(s.mfuel));
-		out.put(Var.FUEL_PERCENT, s.mfuel0 > 0 ? (int) (100 * fuel / s.mfuel0) : MISSING);
+		out.put(Var.FUEL_PERCENT, s.mfuel0 > 0 ? 100 * fuel / s.mfuel0 : MISSING);
 		double millis = endurance.update(fuel, coarse, nowMs);
 		out.put(Var.FUEL_MILLIS, millis > 0 && millis <= MAX_FUEL_MILLIS ? millis : MISSING);
 

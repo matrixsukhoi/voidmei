@@ -24,10 +24,10 @@ final class Session {
 	private final long pollMs;
 
 	private Phase phase = Phase.OFFLINE;
-	private String aircraft = "";
+	/** null = 本局还不知道 */
+	private String aircraft;
 	private FlightModel model;
 	private AlertRules rules;
-	private boolean died;
 	/** 进入本局时的地图轮询次数; 之后的地图结果才算数 */
 	private int enteredAtPoll;
 	private long spawnedAt;
@@ -52,6 +52,8 @@ final class Session {
 		Frame.Builder out = new Frame.Builder();
 		out.timeMs = nowMs;
 		out.phase = phase;
+		out.map = map.info;
+		out.mapPoll = map.polls;
 		if (phase.inSession()) {
 			if (!prev.inSession())
 				enter(map);
@@ -65,42 +67,36 @@ final class Session {
 	private void enter(MapView map) {
 		enteredAtPoll = map.polls;
 		map.expireInfo();
-		aircraft = "";
 	}
 
 	private void leave() {
-		aircraft = "";
+		aircraft = null;
 		model = null;
-		spawnedAt = 0;
+		rules = null;
 		FMManager.getInstance().clearTarget();
 	}
 
 	private void fly(Phase prev, State s, Indicators i, MapView map, long nowMs, long dtMs, Frame.Builder out) {
-		FMHandle fm = FMManager.getInstance().identify(i.type);
-		if (!i.type.equals(aircraft)) {
-			aircraft = i.type;
+		// 无座舱视角下 8111 不报机型, 飞行中沿用已知的
+		String type = i.type.isEmpty() && prev == Phase.FLYING && aircraft != null ? aircraft : i.type;
+		FMHandle fm = type.isEmpty() ? FMHandle.UNRESOLVED : FMManager.getInstance().identify(type);
+		if (!type.equals(aircraft)) {
+			aircraft = type;
 			model = new FlightModel(pollMs);
 			rules = null;
-			died = false;
 		}
-		if (prev == Phase.FLYING && phase == Phase.DEAD) {
-			died = true;
-		} else if (died && phase == Phase.FLYING) {
-			// 同机型重生: 加力、耐热都是新的
+		boolean flying = phase == Phase.FLYING;
+		if (flying && (prev != Phase.FLYING || rules == null)) {
+			// 一条命的开始: 加力、耐热都是新的, 也甩掉载入期残留的上一局数据
 			model = model.respawned();
-			died = false;
+			rules = new AlertRules();
+			spawnedAt = nowMs;
 		}
 		out.aircraft = aircraft;
 		out.fm = fm;
 
-		if (phase != Phase.FLYING)
-			spawnedAt = 0;
-		else if (spawnedAt == 0)
-			spawnedAt = nowMs;
-		if (spawnedAt != 0)
+		if (flying) {
 			out.put(Var.SPAWN_SECONDS, (nowMs - spawnedAt) / 1000.0);
-
-		if (phase == Phase.FLYING) {
 			out.put(Var.MAP_X, map.loc[0]).put(Var.MAP_Y, map.loc[1]);
 			out.mapGrid = map.playerGrid();
 			if (airfieldsPoll != map.polls) {
@@ -112,11 +108,8 @@ final class Session {
 		}
 		// 出错只损失没算完的部分, 本轮照常送出
 		guarded("推算", () -> model.update(s, i, fm, map.heading, nowMs, dtMs, out));
-		if (phase == Phase.FLYING) {
-			if (prev != Phase.FLYING || rules == null)
-				rules = new AlertRules();
+		if (flying)
 			guarded("告警", () -> out.alerts = rules.judge(out, dtMs));
-		}
 	}
 
 	private static void guarded(String what, Runnable step) {
