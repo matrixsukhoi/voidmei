@@ -1,170 +1,99 @@
+import java.io.FileWriter;
+import java.io.PrintWriter;
 import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.io.FileWriter;
-import java.io.PrintWriter;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Map;
 
 /**
  * 运行中 VoidMei JVM 的只读状态探针（由 AttachProbe 通过 JDK8 Attach API 载入）。
- * 用法/约束见 CLAUDE.md「运行中 JVM 状态探针」；只读字段，不调用可能改变状态的方法。
+ * 界面、告警、记录都只读 Frame，所以把最新一份 Frame 和各窗口的状态打出来就够排障了。
+ * 用法见 CLAUDE.md「运行中 JVM 状态探针」。
  *
- * 注意：目标 JVM 按 Agent-Class 类名缓存已加载的 agent 类。改了本文件后再次 attach
- * 同名 LiveProbe 不会重载新代码；需换一个新类名（连同 MANIFEST.MF 的 Agent-Class）或重启目标进程。
+ * 目标 JVM 按 Agent-Class 类名缓存已加载的 agent 类。改了本文件后再次 attach
+ * 同名 LiveProbe 不会重载；需换一个新类名（连同 MANIFEST.MF 的 Agent-Class）或重启目标进程。
  */
 public class LiveProbe {
-    public static void agentmain(String args, Instrumentation inst) {
-        StringBuilder sb = new StringBuilder();
-        try {
-            sb.append("==== ").append(new SimpleDateFormat("HH:mm:ss.SSS").format(new Date())).append(" ====\n");
-            ClassLoader cl = ClassLoader.getSystemClassLoader();
-            Class<?> app = cl.loadClass("prog.Application");
-            Object controller = app.getField("ctr").get(null);
-            if (controller == null) {
-                sb.append("ctr=null\n");
-            } else {
-                Object service = controller.getClass().getField("S").get(controller);
-                if (service == null) {
-                    sb.append("S=null\n");
-                } else {
-                    sb.append("S=").append(service).append("\n");
-                    dump(sb, service, "maximumThrRPM");
-                    dump(sb, service, "getMaximumRPM");
-                    dump(sb, service, "playerLive");
-                    dump(sb, service, "playerDeadOnMap");
-                    dump(sb, service, "currentTimeMs");
-                    dump(sb, service, "timeStamp");
-                    dump(sb, service, "lastMainLoopTimeMs");
-                    dump(sb, service, "loc");
-                    Object st = service.getClass().getField("sState").get(service);
-                    dump(sb, st, "flag");
-                    dump(sb, st, "valid");
-                    dump(sb, st, "RPM");
-                    dump(sb, st, "throttle");
-                    dump(sb, st, "Ny");
-                    dump(sb, st, "IAS");
-                    dump(sb, st, "totalThr");
-                    dump(sb, st, "heightm");
-                    Object indic = service.getClass().getField("sIndic").get(service);
-                    dump(sb, indic, "flag");
-                    dump(sb, indic, "type");
-                    // Service 当前使用的原始 8111 响应，用来对照解析前后的值。
-                    Field http = service.getClass().getDeclaredField("httpClient");
-                    http.setAccessible(true);
-                    Object hc = http.get(service);
-                    Field fs = hc.getClass().getDeclaredField("strState");
-                    fs.setAccessible(true);
-                    Object rawState = fs.get(hc);
-                    sb.append("rawStateLen=").append(rawState == null ? -1 : ((String) rawState).length()).append("\n");
-                    Field fi = hc.getClass().getDeclaredField("strIndic");
-                    fi.setAccessible(true);
-                    Object rawIndic = fi.get(hc);
-                    sb.append("rawIndicLen=").append(rawIndic == null ? -1 : ((String) rawIndic).length()).append("\n");
-                    sb.append("sStateSameRaw=").append(String.valueOf(rawState).replace("\r", "").replace("\n", " ")).append("\n");
-                }
-            }
-            Class<?> fmCls = cl.loadClass("prog.fm.FMManager");
-            Method getInstance = fmCls.getMethod("getInstance");
-            Object fm = getInstance.invoke(null);
-            Method current = fmCls.getMethod("current");
-            Object handle = current.invoke(fm);
-            sb.append("FMHandle=").append(handle).append(" target=").append(fmCls.getMethod("currentTargetName").invoke(fm)).append("\n");
-            if (handle != null) {
-                Object name = handle.getClass().getField("name").get(handle);
-                sb.append("fm.name=").append(name).append("\n");
-                dump(sb, handle, "status");
-                Object blkx = handle.getClass().getField("blkx").get(handle);
-                if (blkx != null) {
-                    dump(sb, blkx, "maxRPM");
-                    dump(sb, blkx, "maxAllowedRPM");
-                    dump(sb, blkx, "isJet");
-                }
-            }
-            // 语音告警：从 OverlayManager.entries 找到 enableVoiceWarn 实例，读告警冷却/播放时间。
-            if (controller != null) {
-                try {
-                    Field om = controller.getClass().getDeclaredField("overlayManager");
-                    om.setAccessible(true);
-                    Object omo = om.get(controller);
-                    sb.append("overlayManager=").append(omo).append("\n");
-                    Field fe = omo.getClass().getDeclaredField("entries");
-                    fe.setAccessible(true);
-                    java.util.Map<?, ?> entries = (java.util.Map<?, ?>) fe.get(omo);
-                    sb.append("entryKeys=").append(entries.keySet()).append("\n");
-                    Object vwEntry = entries.get("enableVoiceWarn");
-                    if (vwEntry != null) {
-                        Field finst = vwEntry.getClass().getDeclaredField("instance");
-                        finst.setAccessible(true);
-                        Object vw = finst.get(vwEntry);
-                        sb.append("voiceWarning=").append(vw).append("\n");
-                        if (vw != null) {
-                            Field fa = vw.getClass().getDeclaredField("alerts");
-                            fa.setAccessible(true);
-                            java.util.Map<?, ?> alerts = (java.util.Map<?, ?>) fa.get(vw);
-                            long now = System.currentTimeMillis();
-                            for (String k : new String[]{"warn_lowrpm", "warn_highrpm"}) {
-                                Object alert = alerts.get(k);
-                                if (alert != null) {
-                                    dump(sb, alert, "isAct");
-                                    dump(sb, alert, "lastTimePlay");
-                                    dump(sb, alert, "coolDownMs");
-                                    Field fl = alert.getClass().getDeclaredField("lastTimePlay");
-                                    fl.setAccessible(true);
-                                    long lp = fl.getLong(alert);
-                                    sb.append(k).append(" sinceLastPlayMs=").append(now - lp).append("\n");
-                                }
-                            }
-                            dump(sb, vw, "deathSilenced");
-                        }
-                    }
-                } catch (Throwable t) {
-                    sb.append("overlayManager read fail: ").append(t).append("\n");
-                }
-            }
-        } catch (Throwable t) {
-            sb.append("PROBE ERROR: ").append(t).append("\n");
-            for (StackTraceElement e : t.getStackTrace()) sb.append("  at ").append(e).append("\n");
-        }
-        try {
-            PrintWriter pw = new PrintWriter(new FileWriter(args, true));
-            pw.print(sb.toString());
-            pw.close();
-        } catch (Throwable t) {
-            t.printStackTrace();
-        }
-    }
+	public static void agentmain(String output, Instrumentation inst) {
+		StringBuilder out = new StringBuilder();
+		try {
+			out.append("==== ").append(new SimpleDateFormat("HH:mm:ss.SSS").format(new Date())).append(" ====\n");
+			Object controller = Class.forName("prog.Application", true, ClassLoader.getSystemClassLoader())
+					.getField("ctr").get(null);
+			if (controller == null) {
+				out.append("还没有 Controller\n");
+			} else {
+				Object game = get(controller, "game");
+				out.append("模式: ").append(game == null ? "设置界面, 预览 " + get(controller, "previewing") : "游戏").append('\n');
+				overlays(out, get(controller, "overlays"));
+				if (game != null) {
+					Object service = get(game, "service");
+					frame(out, get(service, "frame"));
+					sounds(out, get(game, "alerts"));
+					Object http = get(service, "http");
+					out.append("state 原文: ").append(oneLine(get(http, "strState"))).append('\n');
+					out.append("indicators 原文: ").append(oneLine(get(http, "strIndic"))).append('\n');
+				}
+			}
+		} catch (Throwable t) {
+			out.append("PROBE ERROR: ").append(t).append('\n');
+		}
+		try (PrintWriter w = new PrintWriter(new FileWriter(output, true))) {
+			w.print(out);
+		} catch (Exception e) {
+			e.printStackTrace();
+		}
+	}
 
-    private static void dump(StringBuilder sb, Object o, String name) throws Exception {
-        if (o == null) {
-            sb.append(name).append("=<null obj>\n");
-            return;
-        }
-        Field f = null;
-        Class<?> c = o.getClass();
-        while (c != null && f == null) {
-            try {
-                f = c.getDeclaredField(name);
-            } catch (NoSuchFieldException e) {
-                c = c.getSuperclass();
-            }
-        }
-        if (f == null) {
-            sb.append(name).append("=<no field>\n");
-            return;
-        }
-        f.setAccessible(true);
-        Object v = f.get(o);
-        if (v != null && v.getClass().isArray()) {
-            int len = java.lang.reflect.Array.getLength(v);
-            StringBuilder a = new StringBuilder("[");
-            for (int i = 0; i < len; i++) {
-                if (i > 0) a.append(",");
-                a.append(java.lang.reflect.Array.get(v, i));
-            }
-            sb.append(name).append("=").append(a).append("]\n");
-        } else {
-            sb.append(name).append("=").append(v).append("\n");
-        }
-    }
+	private static void overlays(StringBuilder out, Object manager) throws Exception {
+		for (Map.Entry<?, ?> e : ((Map<?, ?>) get(manager, "entries")).entrySet()) {
+			Object window = get(e.getValue(), "instance");
+			out.append("窗口 ").append(e.getKey()).append(": ")
+					.append(window == null ? "未打开" : ((java.awt.Component) window).isVisible() ? "可见" : "隐藏")
+					.append(", 用户要看 ").append(get(e.getValue(), "wanted"));
+			if (get(e.getValue(), "lastError") != null)
+				out.append(", 出错 ").append(get(e.getValue(), "lastError"));
+			out.append('\n');
+		}
+	}
+
+	private static void frame(StringBuilder out, Object frame) throws Exception {
+		long age = System.currentTimeMillis() - (Long) get(frame, "timeMs");
+		out.append("Frame: ").append(age).append(" ms 前");
+		for (String name : new String[] { "phase", "aircraft", "fm", "mapGrid", "mapPoll", "alerts" })
+			out.append(", ").append(name).append('=').append(get(frame, name));
+		out.append('\n');
+		Class<?> var = Class.forName("prog.frame.Var", true, frame.getClass().getClassLoader());
+		Method read = frame.getClass().getMethod("get", var);
+		for (Object v : var.getEnumConstants())
+			out.append("  ").append(v).append(" = ").append(read.invoke(frame, v)).append('\n');
+	}
+
+	private static void sounds(StringBuilder out, Object player) throws Exception {
+		long now = System.currentTimeMillis();
+		for (Map.Entry<?, ?> e : ((Map<?, ?>) get(player, "sounds")).entrySet()) {
+			long last = (Long) get(e.getValue(), "lastPlayed");
+			if (last > 0)
+				out.append("语音 ").append(e.getKey()).append(": ").append(now - last).append(" ms 前播放\n");
+		}
+	}
+
+	private static String oneLine(Object text) {
+		return String.valueOf(text).replaceAll("\\s+", " ");
+	}
+
+	private static Object get(Object target, String name) throws Exception {
+		for (Class<?> c = target.getClass(); c != null; c = c.getSuperclass()) {
+			try {
+				Field f = c.getDeclaredField(name);
+				f.setAccessible(true);
+				return f.get(target);
+			} catch (NoSuchFieldException e) {
+				// 到父类里找
+			}
+		}
+		throw new NoSuchFieldException(target.getClass() + "." + name);
+	}
 }
