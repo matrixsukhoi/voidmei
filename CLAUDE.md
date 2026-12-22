@@ -207,6 +207,7 @@ python script/build.py fmdata-upload
 - **退出契约（2026-12 修）**：`Controller.stop()` 必须先 `S.requestStop()` 再 `S=null`/`S1.interrupt()`；`Service.run` 以 `stopRequested` 为循环退出条件，**恢复分支的 sleep 不得吞 interrupt**——旧实现吞掉后线程一直活着，退出后每秒在 `closepad()` 对已置 null 的 S 解引用刷 NPE、进程不退出。触发场景是**游戏模式中左键点托盘**（`Application` 调 `ctr.stop()` 后重建 Controller），旧 Service 线程没停干净。`S4toS1()` / `closepad()` 必须容忍 `S==null`（Service 线程可能比 stop() 晚一轮进入）
 - **僵尸窗口防护**：注册进 `AlwaysOnTopCoordinator` 的窗口必须在 `dispose()` 中 `unregisterOverlay(this)`，否则 `FocusMonitor.showAllOverlays()` 会复活已销毁窗口
 - **焦点抢占防护**：`setFocusable(false)` 必须在 `registerOverlay()` 之前；对话框用 `dialogWillShow()`/`dialogDidDismiss()` 挂起/恢复 alwaysOnTop
+- **失焦显隐是异步 EDT 操作**：`FocusMonitor` 在 Service 线程触发 overlay 隐藏/恢复，EDT 队列可能积压；`AlwaysOnTopCoordinator` 用 generation 丢弃过期显隐任务，不能改回无版本校验的 `invokeLater(setVisible)`。快速切焦时旧 hide 晚于新 show 会让事件驱动面板（飞行信息/动力信息）永久不可见；回归用 `python script/build.py test overlay-visibility`。
 - **游戏态 overlay 鼠标穿透**：`setFocusableWindowState(false)` 只防抢焦点，窗口矩形仍会吞鼠标；`OverlayManager.open()` 给游戏态窗口加 `WS_EX_TRANSPARENT`（`ui.util.NativeWindowStyle`，JNA），点击/滚轮才会落到游戏。预览态窗口不走 `open()`，保持可拖拽；`BaseOverlay.run` 异步首次显示由 `componentShown` 兜底，失焦隐藏/恢复无需重设（样式跟随 HWND）。非 Windows no-op
 - **托盘点击防重**：`Application` 用 `AtomicBoolean` CAS 防重复创建 Controller；`Controller.stop()` 清理顺序：关 overlay→退订事件→dispose MainForm→停 Service→存配置
 - **预览过期回调**：`Controller` 用 `AtomicLong previewGeneration` 防切换游戏模式后旧 EDT 回调复活预览 overlay
