@@ -135,7 +135,7 @@ public final class FlightRecorder {
 		csv.append(RecordFrame.CSV_HEADER).append('\n');
 		frames = 0;
 		invalidTicks = 0;
-		createdAt = System.currentTimeMillis();
+		createdAt = s.currentTimeMs;
 		firstNs = 0;
 		lastNs = 0;
 		mapImage = null;
@@ -154,7 +154,7 @@ public final class FlightRecorder {
 		State st = s.sState;
 		Indicators ind = s.sIndic;
 		RecordFrame r = new RecordFrame();
-		r.timeNs = System.currentTimeMillis() * 1_000_000L;
+		r.timeNs = s.currentTimeMs * 1_000_000L; // 与本帧数据同一时刻
 		r.type = aircraft;
 		double[] v = r.v;
 

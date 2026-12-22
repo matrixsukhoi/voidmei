@@ -17,6 +17,7 @@ import parser.MapObj;
 import parser.State;
 import prog.util.StringHelper;
 import prog.util.CalcHelper;
+import prog.util.Clock;
 import prog.util.PistonPowerModel;
 import static prog.util.PhysicsConstants.g;
 import prog.event.EventPayload;
@@ -51,10 +52,10 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	 */
 	public volatile boolean playerDeadOnMap = true;
 	/**
-	 * 出生计时起点（System.nanoTime）；0=未出生/已重置。
+	 * 出生计时起点（循环时间，毫秒）；0=未出生/已重置。
 	 * 口径是存活时间：出生开始，阵亡或 J3 退局后归零。
 	 */
-	private volatile long spawnTimerStartNanos;
+	private volatile long spawnStartMs;
 	/**
 	 * 出生计时专用的地图存活判定，只由 map poll 的 Player 图标更新。
 	 * 不复用 playerLive/playerDeadOnMap：机场补给会 resetvaria()、停机可能被
@@ -141,7 +142,8 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	public String sNitro;
 	public String sWepTime;
 
-	public Controller c;
+	private final ServiceHost host;
+	private final Clock clock;
 
 	/** 游戏窗口焦点监控器，用于实现失焦时隐藏overlay */
 	private final FocusMonitor focusMonitor = new FocusMonitor();
@@ -273,19 +275,10 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		return playerDeadOnMap;
 	}
 
-	/** 当前连续在场周期的出生计时起点（System.nanoTime）；0 表示未出生/已重置。 */
-	public long getSpawnTimerStartNanos() {
-		return spawnTimerStartNanos;
-	}
-
 	@Override
 	public double getSpawnTimerSeconds() {
-		long start = spawnTimerStartNanos;
-		if (start == 0L) {
-			return -1.0;
-		}
-		long elapsed = System.nanoTime() - start;
-		return elapsed > 0L ? elapsed / 1_000_000_000.0 : 0.0;
+		long start = spawnStartMs;
+		return start == 0L ? -1.0 : Math.max(0L, clock.millis() - start) / 1000.0;
 	}
 
 	/**
@@ -293,13 +286,11 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	 * 机场维修、加油、补弹期间图标仍在，计时持续累计。
 	 */
 	private void updateSpawnTimer() {
-		if (spawnAliveOnMap) {
-			if (spawnTimerStartNanos == 0L) {
-				spawnTimerStartNanos = System.nanoTime();
-			}
-		} else {
+		if (!spawnAliveOnMap) {
 			// 阵亡/退局（或连接断开后地图无 Player 图标）：归零，重生重新开始
-			spawnTimerStartNanos = 0L;
+			spawnStartMs = 0L;
+		} else if (spawnStartMs == 0L) {
+			spawnStartMs = clock.millis();
 		}
 	}
 
@@ -533,15 +524,13 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		FlightDataEvent event = new FlightDataEvent(payload, sState, sIndic);
 
 		// Pre-compute HUDData on Service thread (reduces EDT latency by ~40-60ms)
-		if (c != null && c.configService != null) {
+		HUDSettings hudSettings = host.hudSettings();
+		if (hudSettings != null) {
 			try {
-				HUDSettings hudSettings = c.configService.getHUDSettings();
-				if (hudSettings != null) {
-					// R1: 周期句柄快照, 非 READY 时 blkx=null, HUDCalculator 全程 null 容忍自动降级
-					FMHandle fm = FMManager.getInstance().current();
-					HUDData hudData = HUDCalculator.calculate(event, this, fm.blkx, hudSettings, null);
-					event.setHudData(hudData);
-				}
+				// R1: 周期句柄快照, 非 READY 时 blkx=null, HUDCalculator 全程 null 容忍自动降级
+				FMHandle fm = FMManager.getInstance().current();
+				HUDData hudData = HUDCalculator.calculate(event, this, fm.blkx, hudSettings, null);
+				event.setHudData(hudData);
 			} catch (Exception e) {
 				// Calculation failure should not prevent event publishing
 				prog.util.Logger.warn("Service", "HUDData pre-calculation failed: " + e.getMessage());
@@ -1671,7 +1660,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		resetEngLoad(fm);
 		// if(c.getBlkx() != null && c.getBlkx().maxEngLoad !=
 		// 0)c.getBlkx().resetEngineLoad();
-		FuelCheckMili = System.currentTimeMillis();
+		FuelCheckMili = clock.millis();
 		lastMapPollTimeMs = FuelCheckMili;
 		lastMainLoopTimeMs = FuelCheckMili;
 		notCheckInch = false;
@@ -1778,11 +1767,17 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 	}
 
-	public Service(Controller xc) {
+	public Service(ServiceHost host) {
+		this(host, new HttpHelper(), Clock.SYSTEM);
+	}
 
-		c = xc;
+	/** 数据源与时钟可替换：离线回放用抓包和手动时钟驱动同一份计算。 */
+	public Service(ServiceHost host, HttpHelper source, Clock clock) {
+		this.host = host;
+		this.clock = clock;
+		httpClient = source;
 
-		freq = xc.serviceLoopIntervalMs;
+		freq = host.pollIntervalMs();
 		clearvaria();
 		mapinfo = new MapInfo();
 		ratio = freq / 1000.0f;
@@ -1791,12 +1786,11 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		sState.init();
 		sIndic = new Indicators();
 		sIndic.init();
-		httpClient = new HttpHelper();
 		power = new String[State.maxEngNum];
 		pitch = new String[State.maxEngNum];
 		thrust = new String[State.maxEngNum];
 		efficiency = new String[State.maxEngNum];
-		FuelCheckMili = System.currentTimeMillis();
+		FuelCheckMili = clock.millis();
 		// isFuelpressure = false;
 
 	}
@@ -1812,14 +1806,14 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		// Application.debugPrint("s:"+httpClient.strState+"s1:"+httpClient.strIndic);
 		// 更新state
 
-		c.initStatusBar();
+		host.onPolling();
 		if (httpClient.strState.length() > 0 && httpClient.strIndic.length() > 0) {
 			// 改变状态为连接成功
 			// Application.debugPrint(sState);
 			conState = sState.update(httpClient.strState);
 
 			sIndic.update(httpClient.strIndic);
-			c.changeS2();
+			host.onConnected();
 			if (sState.flag && sIndic.flag) {
 
 				/* 修复录像中没法使用的问题 */
@@ -1840,13 +1834,13 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				if (isPlayerLive()) {
 					// 读取map info
 
-					c.changeS3();// 打开面板
+					host.onPlayerLive();// 打开面板
 					// P4 换机轻量 swap: 只换 FM 句柄（FMManager 负责去重/负缓存/异步加载），
 					// 不再重启 Controller——旧版 S4toS1 重启销毁全部 overlay 致 HUD 闪断，且与
 					// 旧 FM 回退逻辑叠加曾构成 issue #55 换机死循环（P2 已断根，P4 删重启路径）。
 					// identify/onAircraftChanged 同目标零成本，10Hz 轮询安全。
 					FMManager.getInstance().identify(sIndic.type);
-					c.onAircraftChanged(sIndic.type);
+					host.onAircraft(sIndic.type);
 					// speedvp = sState.IAS;
 					// 开始计算数据
 					calculate();
@@ -1893,16 +1887,15 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				}
 
 				// 状态置为等待游戏开始（状态1）
-				// c.changeS2();//连接成功等待游戏开始
-				c.S4toS1();
+				host.onSessionLost();
 				// 等待游戏开始
-				ExceptionHelper.sleepQuietly(500);
+				clock.sleep(500);
 			}
 
 		} else {
 			// 状态置为等待连接中
 			conState = -1;
-			c.S4toS1();
+			host.onSessionLost();
 			prog.util.Logger.debug("Service", "Waiting for game connection (8111/9222)...");
 		}
 		// 出生/阵亡判定都在本周期完成后再同步计时器
@@ -1919,66 +1912,9 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		// Main polling loop with exception recovery
 		while (!stopRequested) {
 			try {
-				currentTimeMs = System.currentTimeMillis();
-				long diffTime = currentTimeMs - lastMainLoopTimeMs;
-				if (diffTime >= freq) {
+				tick();
 
-					// 尝试GET数据
-					if (!portOcupied)
-						httpClient.getReqResult(Application.requestDest);
-					else
-						httpClient.getReqResult(Application.requestDestBkp);
-
-					actualIntervalMs = (diffTime / freq) * freq;
-					pollCycleDurationMs = actualIntervalMs;
-					lastMainLoopTimeMs += actualIntervalMs;
-
-					// 检查是否需要改变状态
-					processPollingCycle();
-
-					// 焦点监控（内部有200ms节流）
-					focusMonitor.tick();
-				}
-				long diffTime1 = currentTimeMs - lastMapPollTimeMs;
-				if (diffTime1 >= 10 * freq) {
-					lastMapPollTimeMs = currentTimeMs;
-					// grid_size 是机场/距离换算的米制基准；出生窗口请求失败时在后续
-					// map poll 里补拉，避免机场面板一直为空到下次重生。
-					if (mapinfo != null && (mapinfo.grid_sizeX <= 0 || mapinfo.grid_sizeY <= 0)) {
-						if (!portOcupied)
-							httpClient.getReqMapInfoResult(Application.requestDest);
-						else
-							httpClient.getReqMapInfoResult(Application.requestDestBkp);
-						mapinfo.update(httpClient.strMapInfo);
-					}
-					if (!portOcupied)
-						httpClient.getReqMapObjResult(Application.requestDest);
-					else
-						httpClient.getReqMapObjResult(Application.requestDestBkp);
-					// 阵亡/观战/过渡帧没有 Player 图标或坐标越界时，地图里仍可能
-					// 返回整张图的机场；此时坐标不可信，直接清空面板。
-					boolean playerDead = MapObj.isPlayerDead(httpClient.strMapObj, loc);
-					playerDeadOnMap = playerDead;
-					// 出生计时只看地图上的 Player 图标，不受补给 resetvaria 等内部标志抖动影响
-					spawnAliveOnMap = !playerDead;
-					MapObj.getPlayerDir(httpClient.strMapObj, dir);
-					// 飞行记录：记录频率 = 地图轮询频率（坐标只在这时更新）
-					prog.recording.FlightRecorder rec = c != null ? c.recorder : null;
-					if (rec != null)
-						rec.onMapTick(playerDead, mapinfo);
-					if (playerLive && !playerDead) {
-						List<MapObj.AirfieldRaw> raws = MapObj.parseAirfields(httpClient.strMapObj);
-						airfields = MapObj.resolveAirfields(raws, loc, mapinfo);
-						if (resupplyDetector.update(loc[0], loc[1], sState.IAS,
-								currentTimeMs, raws, mapinfo))
-							lastResupplyTimeMs = currentTimeMs;
-					} else {
-						airfields = Collections.emptyList();
-						resupplyDetector.reset();
-					}
-				}
-
-				long sleeptime = currentTimeMs + freq - System.currentTimeMillis();
+				long sleeptime = currentTimeMs + freq - clock.millis();
 				if (sleeptime > 0) {
 					Thread.sleep(sleeptime);
 				}
@@ -2003,6 +1939,69 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				}
 			}
 		}
+	}
+
+	/** 跑一轮：到点就轮询并计算。离线回放直接调用本方法，时间只取自 {@link #clock}。 */
+	public void tick() {
+		currentTimeMs = clock.millis();
+		long diffTime = currentTimeMs - lastMainLoopTimeMs;
+		if (diffTime >= freq) {
+
+			// 尝试GET数据
+			if (!portOcupied)
+				httpClient.getReqResult(Application.requestDest);
+			else
+				httpClient.getReqResult(Application.requestDestBkp);
+
+			actualIntervalMs = (diffTime / freq) * freq;
+			pollCycleDurationMs = actualIntervalMs;
+			lastMainLoopTimeMs += actualIntervalMs;
+
+			// 检查是否需要改变状态
+			processPollingCycle();
+
+			// 焦点监控（内部有200ms节流）
+			focusMonitor.tick();
+		}
+		long diffTime1 = currentTimeMs - lastMapPollTimeMs;
+		if (diffTime1 >= 10 * freq) {
+			lastMapPollTimeMs = currentTimeMs;
+			// grid_size 是机场/距离换算的米制基准；出生窗口请求失败时在后续
+			// map poll 里补拉，避免机场面板一直为空到下次重生。
+			if (mapinfo != null && (mapinfo.grid_sizeX <= 0 || mapinfo.grid_sizeY <= 0)) {
+				if (!portOcupied)
+					httpClient.getReqMapInfoResult(Application.requestDest);
+				else
+					httpClient.getReqMapInfoResult(Application.requestDestBkp);
+				mapinfo.update(httpClient.strMapInfo);
+			}
+			if (!portOcupied)
+				httpClient.getReqMapObjResult(Application.requestDest);
+			else
+				httpClient.getReqMapObjResult(Application.requestDestBkp);
+			// 阵亡/观战/过渡帧没有 Player 图标或坐标越界时，地图里仍可能
+			// 返回整张图的机场；此时坐标不可信，直接清空面板。
+			boolean playerDead = MapObj.isPlayerDead(httpClient.strMapObj, loc);
+			playerDeadOnMap = playerDead;
+			// 出生计时只看地图上的 Player 图标，不受补给 resetvaria 等内部标志抖动影响
+			spawnAliveOnMap = !playerDead;
+			MapObj.getPlayerDir(httpClient.strMapObj, dir);
+			// 飞行记录：记录频率 = 地图轮询频率（坐标只在这时更新）
+			prog.recording.FlightRecorder rec = host.recorder();
+			if (rec != null)
+				rec.onMapTick(playerDead, mapinfo);
+			if (playerLive && !playerDead) {
+				List<MapObj.AirfieldRaw> raws = MapObj.parseAirfields(httpClient.strMapObj);
+				airfields = MapObj.resolveAirfields(raws, loc, mapinfo);
+				if (resupplyDetector.update(loc[0], loc[1], sState.IAS,
+						currentTimeMs, raws, mapinfo))
+					lastResupplyTimeMs = currentTimeMs;
+			} else {
+				airfields = Collections.emptyList();
+				resupplyDetector.reset();
+			}
+		}
+
 	}
 
 	/**

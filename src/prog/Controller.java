@@ -31,7 +31,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-public class Controller {
+public class Controller implements ServiceHost {
 
 	public ControllerState State = ControllerState.INIT;
 
@@ -148,7 +148,23 @@ public class Controller {
 	// Track current FM hotkey binding for rebind on config change
 	private int currentFmHotkeyCode = 0;
 
-	public void initStatusBar() {
+	@Override
+	public long pollIntervalMs() {
+		return serviceLoopIntervalMs;
+	}
+
+	@Override
+	public prog.config.HUDSettings hudSettings() {
+		return configService != null ? configService.getHUDSettings() : null;
+	}
+
+	@Override
+	public FlightRecorder recorder() {
+		return recorder;
+	}
+
+	@Override
+	public void onPolling() {
 
 		// 测试全局
 
@@ -170,7 +186,8 @@ public class Controller {
 		// SB.repaint();
 	}
 
-	public void changeS2() {
+	@Override
+	public void onConnected() {
 		// 状态2，状态条连接成功，等待进入游戏
 		// Application.debugPrint(flag);
 		// SB.repaint();
@@ -211,7 +228,8 @@ public class Controller {
 
 	private Thread aM1;
 
-	public void changeS3() {
+	@Override
+	public void onPlayerLive() {
 		// 状态3，连接成功，释放状态条，打开面板
 		// SB.repaint();
 		if (State == ControllerState.IN_GAME) {
@@ -263,7 +281,8 @@ public class Controller {
 		}
 	}
 
-	public void S4toS1() {
+	@Override
+	public void onSessionLost() {
 		// 状态4，游戏返回，返回至状态1
 		// P4 起本方法只服务"退出游戏"语义（processPollingCycle 的 sState/sIndic flag 丢失
 		// 与 8111 无数据两条路径仍在调用）；换机不再走此重启，改由 onAircraftChanged 轻量 swap
@@ -312,7 +331,8 @@ public class Controller {
 	 *
 	 * @param newType 新机型名（sIndic.type，Service 已 update 完，即当前真实机型）
 	 */
-	public void onAircraftChanged(String newType) {
+	@Override
+	public void onAircraft(String newType) {
 		if (newType == null || newType.isEmpty())
 			return;
 		// 幂等守卫：同机型零成本返回（Service 轮询高频调用）
