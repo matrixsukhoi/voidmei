@@ -198,6 +198,7 @@ python script/build.py fmdata-upload
 - **在已有「飞行信息」面板里，不是独立 overlay**（用户明确要求）：`ui_layout.cfg` 的飞行信息「数据开关」组末尾加了一行 `数据`：「出生计时」→ `getSpawnTimerSeconds`，格式 `TIME_MM_SS`（显示 `MM'SS`，未出生/重置为 `--'--`），无单位，默认开、可随飞行信息一起开关；预览值 `14'37`。行数据来自 `Service`（实现 `TelemetrySource.getSpawnTimerSeconds()`，未出生/已重置返回 -1）。**不要为它再加独立面板/独立开关键**。
 - 计时口径是**存活时间**：第一次出生开始，同一局内一直累计，直到阵亡或 J3 退局才归 0，重生重新起点。**机场维修、加油、补弹、停机等待不重置**（用户 2026-12-20 明确）。实现上 `Service.updateSpawnTimer()` 只看 `spawnAliveOnMap`——只在 map poll 里由 `MapObj.isPlayerDead` 的结果更新；**不能复用 `playerLive`/`playerDeadOnMap`**：机场补给会触发 `resetvaria()` 清掉它们，停机也可能被 crash/stop 启发式判死，都会把维修中的计时误清零。计时起点 `spawnTimerStartNanos` 用 `System.nanoTime()` 单调时钟，地图 Player 图标确认最多带来一个地图轮询周期的滞后。出生判定不要自行加「占位帧/字段存在性」启发式（上文已拍板 8111 占位帧规则）。
 - 飞行信息是事件驱动的（`FlightDataBus`），而无效帧期间不发布事件：只靠事件会在阵亡/退局时把出生计时冻结在旧值。所以 `FlightInfoOverlay` 另有一个 EDT 上的 `javax.swing.Timer`（200ms，开始/停止随 init/dispose），通过 `FieldOverlay.refreshBoundField(key)` 用同一套零 GC 字段求值/格式化逻辑重算这一个字段，整数秒变化才 repaint；`reinitConfig()` 重建字段后会重置秒数缓存并立即刷新一次（否则刚从开关打开/重新绑定会停在预览值 14'37）。`onFlightData` 仍走 `FieldOverlay.updateBoundField()`，两者共用同一实现，不要复制格式化逻辑。
+- MiniHUD 的自定义数据段也直接反射读取 `TelemetrySource`。它原本只在 `FlightDataEvent` 中刷新；用户把出生计时放进自定义数据段时，阵亡/退局后的无效帧没有事件，字段会冻结在旧值。`MiniHUDOverlay` 现在用独立的 200ms EDT timer 调 `MiniHudScene.updateFieldData()`，只补刷自定义字段；普通 HUD 数据仍由事件驱动。新增自定义字段不要假设事件一定持续。
 
 ### 线程与窗口规则
 

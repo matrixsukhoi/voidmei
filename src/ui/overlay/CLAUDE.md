@@ -56,6 +56,8 @@ DraggableOverlay (ui/base/, WebLaF 可拖拽窗)
 
 **飞行信息 · 出生计时（2026-12）**：按用户要求，出生计时**只作为「飞行信息」面板内的一行数据**（`ui_layout.cfg` 数据开关组，`getSpawnTimerSeconds`，`TIME_MM_SS`），**不要再做独立 overlay/独立面板**。`FlightInfoOverlay` 的 `onFlightData` 仍走 `FieldOverlay.updateBoundField()`；另外它有一个 EDT 上的 `javax.swing.Timer`（200ms，`dispose()` 必停）调用 `FieldOverlay.refreshBoundField(key)` 只重算这个字段——无效帧期间没有 FlightDataEvent，纯事件驱动会让阵亡/退局后的出生计时冻结在旧值。`reinitConfig()` 重建字段后要重置秒数缓存并立即刷新一次，否则无事件时停在新字段的预览值。预览无 Service，保留配置里的 previewValue（`14'37`）；游戏态未出生/重置由 `formatTime(-1)` 显示 `--'--`。
 
+**MiniHUD 自定义数据字段刷新**：自定义数据段里的字段同样反射读取 `TelemetrySource`，不能只依赖 `FlightDataEvent`。`MiniHUDOverlay` 通过 200ms EDT timer 调 `MiniHudScene.updateFieldData()`，因此出生计时放进 MiniHUD 后，在阵亡/退局或发动机停转导致事件暂停时仍会从旧值更新为 `--'--`。timer 必须在 `dispose()` 停止；普通 HUD 数据仍走事件回调。
+
 ## 性能
 
 paint/draw 零分配（Color/Font 缓存）；模板宽度防抖；脏检查。窗口样式/滑条/绘图配置统一用 `ui.util` 的 Helper（见 `../util/CLAUDE.md`）。

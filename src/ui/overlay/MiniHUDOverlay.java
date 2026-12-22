@@ -66,6 +66,8 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
     private ui.component.WarningOverlay warningOverlay;
     private WebPanel panel;
+    /** 自定义数据字段不依赖 FlightDataEvent，避免无效帧期间出生计时冻结。 */
+    private javax.swing.Timer customFieldTicker;
 
     private HUDSettings hudSettings;
     private Controller controller;
@@ -405,8 +407,26 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
         if (service != null) {
             subscribeToEvents();
+            startCustomFieldTicker();
             setVisible(true);
         }
+    }
+
+    /** 只刷新自定义 TelemetrySource 字段，普通 HUD 数据仍由事件驱动更新。 */
+    private void startCustomFieldTicker() {
+        if (customFieldTicker == null) {
+            customFieldTicker = new javax.swing.Timer(200, e -> refreshCustomFields());
+            customFieldTicker.setRepeats(true);
+        }
+        customFieldTicker.start();
+    }
+
+    private void refreshCustomFields() {
+        if (service == null || scene == null)
+            return;
+        scene.updateFieldData(service);
+        if (root != null)
+            root.repaint();
     }
 
     /**
@@ -480,6 +500,10 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
     @Override
     public void dispose() {
+        if (customFieldTicker != null) {
+            customFieldTicker.stop();
+            customFieldTicker = null;
+        }
         if (editor != null) {
             editor.dispose();
             editor = null;
