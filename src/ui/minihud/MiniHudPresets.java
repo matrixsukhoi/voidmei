@@ -1,5 +1,6 @@
 package ui.minihud;
 
+import prog.config.FieldDef;
 import prog.config.MiniHudFieldCatalog;
 
 /**
@@ -81,7 +82,7 @@ public final class MiniHudPresets {
         MiniHudWidget w = newWidget(doc, MiniHudProps.TYPE_TEXT, x, y);
         w.set(MiniHudProps.SOURCE, MiniHudProps.SRC_FIELD);
         w.set(MiniHudProps.FIELD, field != null ? field : "");
-        MiniHudFieldCatalog.FieldDef def = catalog != null && field != null ? catalog.get(field) : null;
+        FieldDef def = catalog != null && field != null ? catalog.get(field) : null;
         String label = def != null && def.label != null ? def.label : "";
         String unit = def != null && def.unit != null ? def.unit : "";
         String sample = def != null && def.previewValue != null && !def.previewValue.isEmpty()

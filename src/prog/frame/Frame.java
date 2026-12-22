@@ -95,7 +95,7 @@ public final class Frame {
 		public FMHandle fm = FMHandle.UNRESOLVED;
 		public List<Airfield> airfields = Collections.emptyList();
 		public String mapGrid = "--";
-		public MapInfo map = new MapInfo();
+		public MapInfo map = MapInfo.EMPTY;
 		public int mapPoll;
 		public Set<VoiceAlertType> alerts = Collections.emptySet();
 		private final double[] values = new double[Var.values().length];

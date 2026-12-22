@@ -148,7 +148,7 @@ public class DynamicDataPage extends BasePage {
         // 从 ConfigurationService 获取最新的 GroupConfig
         // 导入配置后 layoutConfigs 会重新加载为全新的对象树，但 this.groupConfig 仍指向旧引用
         // 这会导致 UI 显示旧的配置值（如热键），因此需要根据 title 获取最新的 GroupConfig
-        prog.config.ConfigLoader.GroupConfig freshConfig = parent.tc.configService.findGroupByTitle(groupConfig.title);
+        prog.config.ConfigLoader.GroupConfig freshConfig = parent.tc.getConfigService().findGroupByTitle(groupConfig.title);
         if (freshConfig != null) {
             this.groupConfig = freshConfig;
         }
@@ -196,19 +196,13 @@ public class DynamicDataPage extends BasePage {
             @Override
             public void syncToConfigService(String key, boolean value) {
                 // Bridge to ConfigurationService for overlay visibility control
-                markUiWrite(() -> parent.tc.configService.setConfig(key, Boolean.toString(value)));
-
-                // Special event handling for FM Print
-                if ("enableFMPrint".equals(key)) {
-                    UIStateBus.getInstance().publish(UIStateEvents.FM_PRINT_SWITCH_CHANGED,
-                            "DynamicDataPage(RenderContext)", value);
-                }
+                markUiWrite(() -> parent.tc.getConfigService().setConfig(key, Boolean.toString(value)));
             }
 
             @Override
             public boolean getFromConfigService(String key, boolean defaultVal) {
                 // Read from ConfigurationService for initial state
-                String val = parent.tc.configService.getConfig(key);
+                String val = parent.tc.getConfigService().getConfig(key);
                 if (val == null || val.isEmpty())
                     return defaultVal;
                 return Boolean.parseBoolean(val);
@@ -216,12 +210,12 @@ public class DynamicDataPage extends BasePage {
 
             @Override
             public void syncStringToConfigService(String key, String value) {
-                markUiWrite(() -> parent.tc.configService.setConfig(key, value));
+                markUiWrite(() -> parent.tc.getConfigService().setConfig(key, value));
             }
 
             @Override
             public String getStringFromConfigService(String key, String defaultVal) {
-                String val = parent.tc.configService.getConfig(key);
+                String val = parent.tc.getConfigService().getConfig(key);
                 if (val == null || val.isEmpty())
                     return defaultVal;
                 return val;

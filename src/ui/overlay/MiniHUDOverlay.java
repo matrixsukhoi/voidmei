@@ -1,28 +1,18 @@
 package ui.overlay;
 
-import java.awt.Color;
+import java.awt.BasicStroke;
 import java.awt.Component;
-import java.awt.Container;
-import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.RenderingHints;
-
-import com.alee.laf.panel.WebPanel;
 
 import prog.Application;
-import prog.Controller;
-import prog.Service;
+import prog.audio.AlertPlayer;
 import prog.config.HUDSettings;
 import prog.config.MiniHudFieldCatalog;
-import prog.event.FlightDataBus;
-import prog.event.FlightDataEvent;
-import prog.event.FlightDataListener;
+import prog.frame.Frame;
 import prog.util.Logger;
-import ui.WebLafSettings;
-import ui.base.DraggableOverlay;
-import ui.component.HUDComponent;
+import ui.base.CanvasOverlay;
 import ui.minihud.MiniHudDefaultLayout;
 import ui.minihud.MiniHudDocument;
 import ui.minihud.MiniHudLayoutCodec;
@@ -31,48 +21,27 @@ import ui.minihud.MiniHudScene;
 import ui.minihud.MiniHudSceneBuilder;
 import ui.minihud.editor.MiniHudEditor;
 import ui.minihud.editor.MiniHudEditorHost;
-import ui.overlay.logic.HUDCalculator;
-import ui.overlay.model.HUDData;
-import ui.util.OverlayStyleHelper;
 
 /**
- * MiniHUD：自由画布驱动的组件化自绘 overlay。
- * 文档中的组件全部是绝对坐标的原子组件；窗口跟随内容包围盒，
- * 编辑态额外留出工作区余量，游戏态紧贴内容。
+ * MiniHUD: 自由画布, 每个组件存的都是绝对坐标。
+ * 窗口贴着内容的包围盒; 编辑时四周多留一圈工作区。
  */
-public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListener, MiniHudEditorHost {
-
+public class MiniHUDOverlay extends CanvasOverlay implements MiniHudEditorHost {
     private static final long serialVersionUID = 1L;
     private static final int LAYOUT_PADDING = 45;
+    /** 大叉亮灭各占的时间 */
+    private static final long BLINK_MS = 125;
+    private static final BasicStroke CROSS_OUTER = new BasicStroke(5, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke CROSS_INNER = new BasicStroke(3, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
-    public MiniHUDOverlay() {
-        super();
-        setTitle("MiniHUD");
-    }
-
+    private final HUDSettings hudSettings;
     private MinimalHUDContext ctx;
     private MiniHudDocument doc;
     private MiniHudScene scene;
     private MiniHudEditor editor;
     private boolean editorEditing;
     private boolean settingsLayoutDebug;
-
-    int blinkTicks = 1;
-    int blinkCheckTicks = 0;
-    public boolean warnRH;
-    public boolean warnVne;
-    public Boolean blinkX = false;
-    public Boolean blinkActing = false;
-
-    private ui.component.WarningOverlay warningOverlay;
-    private WebPanel panel;
-    /** 自定义数据字段不依赖 FlightDataEvent，避免无效帧期间出生计时冻结。 */
-    private javax.swing.Timer customFieldTicker;
-
-    private HUDSettings hudSettings;
-    private Controller controller;
-    private Service service;
-    private Container root;
+    private Frame last;
 
     // 文档原点的屏幕锚点：内容增删/字体变化时保持 HUD 不整体漂移
     private int anchorX;
@@ -83,45 +52,48 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
     private int lastPadLeft = LAYOUT_PADDING;
     private boolean windowFrozen;
 
-    public void setFrameOpaque() {
-        OverlayStyleHelper.applyTransparentStyle(this);
+    public MiniHUDOverlay(HUDSettings settings) {
+        super("MiniHUD");
+        hudSettings = settings;
     }
 
-    public void initpanel() {
-        panel.setWebColoredBackground(false);
-        panel.setBackground(new Color(0, 0, 0, 0));
+    @Override
+    protected void enablePreview() {
+        showPreviewBackground();
+        editor = new MiniHudEditor(this);
+        editor.install(canvas);
     }
 
-    public void drawBlinkX(Graphics2D g) {
-        if (blinkX && warningOverlay != null) {
-            warningOverlay.draw(g, 0, 0, getWidth(), getHeight(), blinkActing);
-            blinkCheckTicks += 1;
-            if (blinkCheckTicks % blinkTicks == 0)
-                blinkActing = !blinkActing;
-        }
+    @Override
+    protected void draw(Graphics2D g) {
+        scene.render(g);
+        if (editor != null)
+            editor.paint(g);
+        if (last != null && last.fatal() && AlertPlayer.enabled(config)
+                && System.currentTimeMillis() / BLINK_MS % 2 == 0)
+            drawCross(g, getWidth(), getHeight());
     }
 
-    public void initPreview(Controller c, HUDSettings settings) {
-        Logger.info("MinimalHUD", "initPreview called");
-        init(c, null, settings);
-        this.getWebRootPaneUI().setTopBg(Application.previewColor);
-        this.getWebRootPaneUI().setMiddleBg(Application.previewColor);
-        installPreviewEditor();
-        applyPreviewStyle();
-        this.setCursor(null);
-        setVisible(true);
+    /** 危及飞机时盖在整个 HUD 上的大叉 */
+    private static void drawCross(Graphics2D g, int w, int h) {
+        g.setStroke(CROSS_OUTER);
+        g.setColor(Application.colorShadeShape);
+        g.drawLine(2, 2, w - 2, h - 2);
+        g.drawLine(w - 2, 2, 2, h - 2);
+        g.setStroke(CROSS_INNER);
+        g.setColor(Application.colorNum);
+        g.drawLine(1, 1, w - 1, h - 1);
+        g.drawLine(w - 1, 1, 1, h - 1);
     }
 
-    /** 安装预览编辑器（幂等）；离屏快照也可直接调用。 */
-    public void installPreviewEditor() {
-        if (editor == null && panel != null) {
-            editor = new MiniHudEditor(this);
-            editor.install(panel);
-        }
-    }
-
-    public MiniHudEditor getEditor() {
-        return editor;
+    @Override
+    public void onFrame(Frame f) {
+        last = f;
+        scene.onFrame(f);
+        // 机场增减会改变内容大小
+        if (scene.syncPreferredSizes())
+            layoutAndFit();
+        repaint();
     }
 
     @Override
@@ -146,13 +118,11 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
     @Override
     public boolean isPreviewMode() {
-        return service == null;
+        return preview;
     }
 
     @Override
     public void commitLayout() {
-        if (hudSettings == null || doc == null)
-            return;
         hudSettings.saveMiniHudLayout(MiniHudLayoutCodec.encode(doc));
         // 组件移动可能改变内容包围盒并带动窗口位置；同步保存新的窗口位置
         saveCurrentPosition();
@@ -179,9 +149,8 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
         saveCurrentPosition();
     }
 
+    @Override
     public void saveCurrentPosition() {
-        if (hudSettings == null)
-            return;
         // 持久化“只读态窗口位置”，而不是编辑工作区窗口位置：
         // 编辑态窗口额外含工作区余量，直接存左上角会让重启后的 HUD 漂移。
         int sx = getLocation().x;
@@ -211,10 +180,8 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
         anchorInitialized = true;
     }
 
+    @Override
     public void reinitConfig() {
-        Logger.info("MinimalHUD", "reinitConfig called");
-        if (hudSettings == null)
-            return;
         if (editor != null && editor.isDragging())
             return;
 
@@ -245,10 +212,10 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
     private void buildScene() {
         settingsLayoutDebug = hudSettings.getBool("enableLayoutDebug", false);
-        scene = MiniHudSceneBuilder.build(doc, ctx, hudSettings, hudSettings.getMiniHudFieldCatalog(),
-                service == null, service,
-                service != null ? () -> service.airfields : null);
+        scene = MiniHudSceneBuilder.build(doc, ctx, hudSettings, hudSettings.getMiniHudFieldCatalog(), preview);
         applyLayoutDebug();
+        if (last != null)
+            scene.onFrame(last);
     }
 
     private void applyLayoutDebug() {
@@ -299,12 +266,12 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
 
     @Override
     public MiniHudFieldCatalog getFieldCatalog() {
-        return hudSettings != null ? hudSettings.getMiniHudFieldCatalog() : MiniHudFieldCatalog.empty();
+        return hudSettings.getMiniHudFieldCatalog();
     }
 
     @Override
     public Component getEditorComponent() {
-        return panel;
+        return canvas;
     }
 
     /**
@@ -331,7 +298,7 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
         int windowW = workW + padLeft + LAYOUT_PADDING;
         int windowH = workH + LAYOUT_PADDING * 2;
         // 预览工具条/最小可操作区域
-        if (service == null) {
+        if (preview) {
             int minW = Math.max(260, ctx.hudFontSize * 12);
             if (windowW < minW)
                 windowW = minW;
@@ -360,155 +327,10 @@ public class MiniHUDOverlay extends DraggableOverlay implements FlightDataListen
         setBounds(wx, wy, windowW, windowH);
     }
 
-    public void init(Controller c, Service s, HUDSettings settings) {
-        Logger.info("MinimalHUD", "init called");
-        service = s;
-        controller = c;
-        this.hudSettings = settings;
-        this.setLayout(new java.awt.BorderLayout());
-        setFrameOpaque();
-
-        warningOverlay = new ui.component.WarningOverlay();
-        reinitConfig();
-
-        panel = new WebPanel() {
-            private static final long serialVersionUID = -9061280572815010060L;
-
-            public void paintComponent(Graphics g) {
-                Graphics2D g2d = (Graphics2D) g;
-                g2d.setPaintMode();
-                g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, Application.graphAASetting);
-                g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, Application.textAASetting);
-                g2d.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION,
-                        RenderingHints.VALUE_ALPHA_INTERPOLATION_SPEED);
-                g2d.setRenderingHint(RenderingHints.KEY_COLOR_RENDERING, RenderingHints.VALUE_COLOR_RENDER_SPEED);
-                if (scene != null)
-                    scene.render(g2d);
-                if (editor != null)
-                    editor.paint(g2d);
-                drawBlinkX(g2d);
-            }
-        };
-        panel.setOpaque(false);
-        panel.setWebColoredBackground(false);
-
-        this.setContentPane(panel);
-
-        long loopMsLong = controller != null ? controller.serviceLoopIntervalMs : DEFAULT_REFRESH_INTERVAL;
-        int loopMs = (int) loopMsLong;
-        blinkTicks = (int) ((1000 / loopMs) >> 3);
-        if (blinkTicks == 0)
-            blinkTicks = 1;
-        refreshInterval = loopMs;
-
-        setTitle("miniHUD");
-        WebLafSettings.setWindowOpaque(this);
-        root = this.getContentPane();
-
-        if (service != null) {
-            subscribeToEvents();
-            startCustomFieldTicker();
-            setVisible(true);
-        }
-    }
-
-    /** 只刷新自定义 TelemetrySource 字段，普通 HUD 数据仍由事件驱动更新。 */
-    private void startCustomFieldTicker() {
-        if (customFieldTicker == null) {
-            customFieldTicker = new javax.swing.Timer(200, e -> refreshCustomFields());
-            customFieldTicker.setRepeats(true);
-        }
-        customFieldTicker.start();
-    }
-
-    private void refreshCustomFields() {
-        if (service == null || scene == null)
-            return;
-        scene.updateFieldData(service);
-        if (root != null)
-            root.repaint();
-    }
-
-    /**
-     * @deprecated 事件驱动后无轮询；保留以兼容 DraggableOverlay 接口。
-     */
-    public void updateString() {
-        if (root != null)
-            root.repaint();
-    }
-
-    public void drawTick() {
-        if (root != null)
-            root.repaint();
-    }
-
-    // --- Event-Driven Update ---
-
-    private static final long DEFAULT_REFRESH_INTERVAL = 100;
-    private long refreshInterval = DEFAULT_REFRESH_INTERVAL;
-    private long lastRefreshTime = 0;
-
-    @Override
-    public void onFlightData(FlightDataEvent event) {
-        long now = System.currentTimeMillis();
-        if (now - lastRefreshTime < refreshInterval)
-            return;
-        lastRefreshTime = now;
-
-        javax.swing.SwingUtilities.invokeLater(() -> {
-            updateFromEvent(event);
-            if (root != null)
-                root.repaint();
-        });
-    }
-
-    private void updateFromEvent(FlightDataEvent event) {
-        if (ctx == null || scene == null)
-            return;
-
-        HUDData data = event.getHudData();
-        if (data == null) {
-            data = HUDCalculator.calculate(event, service,
-                    prog.fm.FMManager.getInstance().current().blkx, hudSettings, ctx);
-        }
-        for (HUDComponent comp : scene.components)
-            comp.onDataUpdate(data);
-        // 配置字段：EDT 上直接读 TelemetrySource（FlightInfo/FieldOverlay 同款先例）
-        scene.updateFieldData(service);
-        scene.updateDynamicVisibility(data);
-        // 机场列表/行宽变化等首选尺寸变化时重新适配窗口
-        if (scene.syncPreferredSizes())
-            layoutAndFit();
-
-        warnVne = data.warnVne;
-        warnRH = data.warnAltitude;
-        blinkX = event.getPayload().fatalWarn;
-    }
-
-    public void subscribeToEvents() {
-        FlightDataBus.getInstance().register(this);
-    }
-
-    public void unsubscribeFromEvents() {
-        FlightDataBus.getInstance().unregister(this);
-    }
-
-    @Override
-    public void run() {
-        // 事件驱动 - 无轮询
-    }
-
     @Override
     public void dispose() {
-        if (customFieldTicker != null) {
-            customFieldTicker.stop();
-            customFieldTicker = null;
-        }
-        if (editor != null) {
+        if (editor != null)
             editor.dispose();
-            editor = null;
-        }
-        unsubscribeFromEvents();
         super.dispose();
     }
 }

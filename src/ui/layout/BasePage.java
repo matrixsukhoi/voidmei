@@ -140,7 +140,6 @@ public abstract class BasePage extends WebPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 parent.saveConfig();
-                parent.tc.saveConfig();
                 System.exit(0);
             }
         });

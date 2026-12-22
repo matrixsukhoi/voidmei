@@ -1,19 +1,21 @@
-import ui.util.VisibilityExpressionEvaluator;
+import prog.frame.Condition;
+import prog.frame.Frame;
 import prog.config.SExpParser;
 import prog.config.SExpParser.SExp;
 
 /**
- * 测试 VisibilityExpressionEvaluator 表达式求值器
+ * 测试 cfg 里 :visible-when / :na-when 的条件求值
  *
- * 运行方式: ./script/test.sh visibility
+ * 运行方式: python script/build.py test condition
  */
-public class TestVisibilityExpressionEvaluator {
+public class TestCondition {
 
+    private static final Frame NO_DATA = new Frame.Builder().build();
     private static int passed = 0;
     private static int failed = 0;
 
     public static void main(String[] args) {
-        System.out.println("=== VisibilityExpressionEvaluator 测试 ===\n");
+        System.out.println("=== Condition 测试 ===\n");
 
         // 测试比较运算符
         testComparisons();
@@ -96,7 +98,6 @@ public class TestVisibilityExpressionEvaluator {
         System.out.println("\n-- 复杂表达式测试 --");
 
         // 模拟功率字段: (and (not (isJetEngine)) (> value 0))
-        // 由于没有 TelemetrySource，方法调用默认返回 true
         assertEval("(and (not true) (> value 0))", 100.0, false, "not true = false，整个 and 为 false");
         assertEval("(and (not false) (> value 0))", 100.0, true, "not false = true，100 > 0，整个为 true");
 
@@ -142,8 +143,8 @@ public class TestVisibilityExpressionEvaluator {
         }
 
         SExp exp = exps.get(0);
-        VisibilityExpressionEvaluator evaluator = new VisibilityExpressionEvaluator(exp, null);
-        boolean actual = evaluator.evaluate(value);
+        Condition condition = Condition.of(exp);
+        boolean actual = condition.test(NO_DATA, value);
 
         if (actual == expected) {
             System.out.println("  [通过] " + description);

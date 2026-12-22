@@ -1,48 +1,27 @@
 package ui.component;
 
-import java.awt.Graphics2D;
 import java.awt.Dimension;
-import ui.overlay.model.HUDData;
+import java.awt.Graphics2D;
 
-/**
- * Interface for all HUD Components using the new Reactive Architecture.
- */
-public interface HUDComponent {
+import prog.frame.Frame;
 
-    /**
-     * Unique ID for the component (used for layout/config).
-     */
-    String getId();
+/** MiniHUD 画布上的一个原子组件 */
+public abstract class HUDComponent {
+	private boolean visible = true;
 
-    /**
-     * Preferred size of the component.
-     */
-    Dimension getPreferredSize();
+	public abstract Dimension getPreferredSize();
 
-    /**
-     * Draw the component.
-     */
-    void draw(Graphics2D g2d, int x, int y);
+	public abstract void draw(Graphics2D g, int x, int y);
 
-    /**
-     * Check if component is visible.
-     */
-    default boolean isVisible() {
-        return true;
-    }
+	/** 游戏中每轮新数据调一次; 预览时只在搭建时喂一份演示数据 */
+	public void onFrame(Frame f) {
+	}
 
-    /**
-     * Set visibility.
-     */
-    default void setVisible(boolean visible) {
-    }
+	public boolean isVisible() {
+		return visible;
+	}
 
-    /**
-     * Update component state from the centralized HUD Data snapshot.
-     * Components should extract only the fields they care about.
-     * 
-     * @param data The current frame's full data snapshot.
-     */
-    default void onDataUpdate(HUDData data) {
-    }
+	public void setVisible(boolean visible) {
+		this.visible = visible;
+	}
 }

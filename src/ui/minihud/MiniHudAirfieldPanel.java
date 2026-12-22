@@ -14,7 +14,7 @@ import java.util.List;
 
 import parser.Airfield;
 import prog.Application;
-import ui.UIBaseElements;
+import ui.util.HudPainter;
 import ui.overlay.MinimalHUDContext;
 
 /**
@@ -189,7 +189,7 @@ public final class MiniHudAirfieldPanel {
                         r.bearingDeg - heading, r.color);
                 textX += arrowWidth + arrowGap;
             }
-            UIBaseElements.__drawStringShade(g2d, textX, rowY + ascent, 1, r.text, font, r.color);
+            HudPainter.text(g2d, textX, rowY + ascent, r.text, font, r.color);
             // 告警：文字颜色不变，整行方框闪烁
             if (r.alert && blinkOn) {
                 g2d.setStroke(arrowStroke);

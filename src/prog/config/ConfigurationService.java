@@ -5,9 +5,6 @@ import java.awt.RenderingHints;
 
 import prog.Application;
 import prog.util.ColorHelper;
-import prog.Controller;
-import prog.i18n.Lang;
-import java.net.InetSocketAddress;
 import prog.event.UIStateBus;
 import prog.event.UIStateEvents;
 
@@ -16,33 +13,15 @@ import prog.event.UIStateEvents;
  * Handles loading, saving, and accessing application configuration.
  */
 public class ConfigurationService implements ConfigProvider {
+    private static final int DEFAULT_POLL_MS = 80;
+
     private java.util.List<ConfigLoader.GroupConfig> layoutConfigs;
     // 数据字段目录缓存：配置重载/导入/出厂后必须清空
     private MiniHudFieldCatalog fieldCatalogCache;
-    // private Timer saveTimer; // Removed
-    // private final long SAVE_DELAY = 2000; // Removed
 
-    public ConfigurationService() {
-        // Initialize config class (property loader)
-        // Note: Actual loading happens in initConfig()
-    }
-
+    /** 读用户配置；首次运行、模板升级、文件损坏都在 ConfigManager 里处理 */
     public void initConfig() {
-        // Load layout config using ConfigManager (handles first-run, upgrade, errors)
         layoutConfigs = ConfigManager.initialize();
-        fieldCatalogCache = null;
-        prog.util.Logger.info("ConfigurationService", "Loaded layout config with " + layoutConfigs.size() + " groups.");
-
-        // Subscribe to global reset requests (EDA implementation)
-        UIStateBus.getInstance().subscribe(UIStateEvents.CONFIG_CHANGED, key -> {
-            if (UIStateEvents.ACTION_RESET_REQUEST.equals(key)) {
-                resetAllLayoutDefaults();
-            }
-        });
-    }
-
-    public void loadLayout(String path) {
-        layoutConfigs = ConfigLoader.loadConfig(path);
         fieldCatalogCache = null;
         prog.util.Logger.info("ConfigurationService", "Loaded layout config with " + layoutConfigs.size() + " groups.");
     }
@@ -122,106 +101,44 @@ public class ConfigurationService implements ConfigProvider {
         return null;
     }
 
-    public void loadAppCheck(Controller c) {
-        // Parse and apply config to app and Controller State
-        // This replaces loadFromConfig() in Controller
+    /** 轮询周期（毫秒） */
+    public int pollIntervalMs() {
+        return parseInt(getConfig("dataPollIntervalMs"), DEFAULT_POLL_MS);
+    }
 
-        long serviceLoopIntervalMs = 50;
-        try {
-            // Try new config key first, fallback to legacy key for backward compatibility
-            String intervalStr = getConfig("dataPollIntervalMs");
-            if (intervalStr == null || intervalStr.isEmpty()) {
-                intervalStr = getConfig("Interval");  // Legacy key fallback
-            }
-            if (intervalStr != null && !intervalStr.isEmpty()) {
-                serviceLoopIntervalMs = Long.parseLong(intervalStr);
-            }
-        } catch (NumberFormatException e) {
-            serviceLoopIntervalMs = 50;
-        }
-        c.serviceLoopIntervalMs = serviceLoopIntervalMs;
-        c.engineInfoIntervalMs = (long) (serviceLoopIntervalMs * 2f);
-        c.flightInfoIntervalMs = (long) (serviceLoopIntervalMs * 1.5f);
-        c.altitudeIntervalMs = (long) (serviceLoopIntervalMs * 1.5f);
-        c.gearFlapsIntervalMs = (long) (serviceLoopIntervalMs * 2f);
-        c.controlInputIntervalMs = (long) (serviceLoopIntervalMs * 1f);
-        Application.threadSleepTime = (long) (serviceLoopIntervalMs / 3);
-
+    /** 把颜色、字体、端口等全局设置写进 Application 的静态字段 */
+    public void applyGlobals() {
         Application.colorNum = getColorConfig("fontNum");
         Application.colorLabel = getColorConfig("fontLabel");
         Application.colorUnit = getColorConfig("fontUnit");
         Application.colorWarning = getColorConfig("fontWarn");
         Application.colorShadeShape = getColorConfig("fontShade");
 
-        try {
-            String vol = getConfig("voiceVolume");
-            if (vol != null && !vol.isEmpty()) {
-                Application.voiceVolumn = Integer.parseInt(vol);
-            }
-        } catch (NumberFormatException e) {
-            Application.voiceVolumn = 0; // Default
-        }
+        Application.voiceVolumn = parseInt(getConfig("voiceVolume"), Application.voiceVolumn);
 
-        // Application.drawFontShape = !Boolean.parseBoolean(getConfig("simpleFont"));
-        String aa = getConfig("AAEnable");
-        if (aa != null && !aa.isEmpty()) {
-            Application.aaEnable = Boolean.parseBoolean(aa);
-        } else {
-            Application.aaEnable = false; // Default
-        }
+        boolean smooth = Boolean.parseBoolean(getConfig("AAEnable"));
+        Application.textAASetting = smooth ? RenderingHints.VALUE_TEXT_ANTIALIAS_ON
+                : RenderingHints.VALUE_TEXT_ANTIALIAS_OFF;
+        Application.graphAASetting = smooth ? RenderingHints.VALUE_ANTIALIAS_ON : RenderingHints.VALUE_ANTIALIAS_OFF;
 
-        if (Application.aaEnable) {
-            Application.textAASetting = RenderingHints.VALUE_TEXT_ANTIALIAS_ON;
-            Application.graphAASetting = RenderingHints.VALUE_ANTIALIAS_ON;
-        } else {
-            Application.textAASetting = RenderingHints.VALUE_TEXT_ANTIALIAS_OFF;
-            Application.graphAASetting = RenderingHints.VALUE_ANTIALIAS_OFF;
-        }
+        Application.setGamePort(parseInt(getConfig("httpPort"), Application.DEFAULT_PORT));
 
-        String fmKey = getConfig("displayFmKey");
-        if (fmKey != null && !fmKey.isEmpty()) {
-            try {
-                Application.displayFmKey = Integer.parseInt(fmKey);
-            } catch (NumberFormatException e) {
-                // Ignore
-            }
-        }
-
-        // --- HTTP Port Sync ---
-        try {
-            String portStr = getConfig("httpPort");
-            if (portStr != null && !portStr.isEmpty()) {
-                int port = Integer.parseInt(portStr);
-                Application.appPort = port;
-                Application.appPortBkp = port + 1111;
-                // Assuming httpIp is still from Lang or static 127.0.0.1
-                String ip = "127.0.0.1";
-                if (Lang.httpIp != null && !Lang.httpIp.isEmpty()) {
-                    ip = Lang.httpIp;
-                }
-                Application.requestDest = new InetSocketAddress(ip, Application.appPort);
-                Application.requestDestBkp = new InetSocketAddress(ip, Application.appPortBkp);
-                prog.util.Logger.info("ConfigurationService", "HTTP Port synchronized: " + port);
-            }
-        } catch (NumberFormatException e) {
-            // Ignore
-        }
-
-        // --- Sync Global Fonts ---
-        String globalNumFont = getConfig("GlobalNumFont");
-        if (globalNumFont != null && !globalNumFont.isEmpty()) {
-            Application.defaultNumfontName = globalNumFont;
-            prog.util.Logger.info("ConfigurationService", "Global Num font synchronized: " + globalNumFont);
-        }
-
-        String globalTextFont = getConfig("GlobalTextFont");
-        if (globalTextFont != null && !globalTextFont.isEmpty()) {
-            Application.defaultFontName = globalTextFont;
-            prog.util.Logger.info("ConfigurationService", "Global Text font synchronized: " + globalTextFont);
-        }
-
+        String numFont = getConfig("GlobalNumFont");
+        if (!numFont.isEmpty())
+            Application.defaultNumfontName = numFont;
+        String textFont = getConfig("GlobalTextFont");
+        if (!textFont.isEmpty())
+            Application.defaultFontName = textFont;
         Application.initFont();
         Application.updateWebLafFonts();
+    }
+
+    private static int parseInt(String text, int fallback) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     // --- ConfigProvider Implementation ---
@@ -392,13 +309,7 @@ public class ConfigurationService implements ConfigProvider {
         }
     }
 
-    // private synchronized void scheduleBackgroundSave() { ... } // Removed
-
     // --- Helpers ---
-
-    public void saveConfig() {
-        // No longer using config.properties, all settings in ui_layout.cfg
-    }
 
     public Color getColorConfig(String key) {
         String val = getConfig(key);

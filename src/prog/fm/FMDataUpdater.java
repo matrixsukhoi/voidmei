@@ -254,8 +254,8 @@ public final class FMDataUpdater {
 	public void cancelAndDisableAuto() {
 		cancelled = true;
 		Controller c = Application.ctr;
-		if (c != null && c.configService != null) {
-			c.configService.setConfig("autoUpdateFmData", "false");
+		if (c != null) {
+			c.getConfigService().setConfig("autoUpdateFmData", "false");
 		}
 		Toast.show(Lang.fmDataAutoDisabled, 5000);
 	}
@@ -314,9 +314,9 @@ public final class FMDataUpdater {
 	 */
 	private static boolean autoUpdateEnabled() {
 		Controller c = Application.ctr;
-		if (c == null || c.configService == null)
+		if (c == null)
 			return true; // 冷启动极早期按默认
-		return !"false".equals(c.configService.getConfig("autoUpdateFmData"));
+		return !"false".equals(c.getConfigService().getConfig("autoUpdateFmData"));
 	}
 
 	/** 入口清理：上次残留的 staging 与 data_old（data_old 删不掉说明有文件被占，留待下次） */

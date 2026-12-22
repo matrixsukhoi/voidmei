@@ -1,431 +1,251 @@
 package ui.minihud.widget;
 
+import static ui.minihud.MiniHudProps.*;
+
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.util.function.DoubleSupplier;
-import java.util.function.IntSupplier;
-import java.util.function.Supplier;
 
 import prog.Application;
-import prog.config.MiniHudFieldCatalog;
-import ui.UIBaseElements;
-import ui.component.AbstractHUDComponent;
+import prog.config.FieldDef;
+import prog.frame.Frame;
+import prog.frame.Var;
+import ui.util.HudPainter;
 import ui.component.HUDComponent;
-import ui.minihud.MiniHudProps;
 import ui.minihud.MiniHudWidget;
 import ui.minihud.WidgetBuildContext;
-import ui.model.TelemetrySource;
+import ui.model.FieldText;
 import ui.overlay.MinimalHUDContext;
-import ui.overlay.logic.HUDCalculator;
-import ui.overlay.model.HUDData;
-import ui.util.FastNumberFormatter;
-import ui.util.ReflectBinder;
-import ui.util.VisibilityExpressionEvaluator;
+import ui.util.GraphicsUtil;
 
 /**
- * 原子文本组件：一个实例只表达一个读数或一段静态文本。
- * label/unit/precision/format 是它的格式化属性，不是可独立移动的子组件。
- *
- * 同时支持两类来源：
- * - 内置语义来源（IAS/Ma/高度/能量/攻角/SEP/G/襟翼/时间…）
- * - 配置字段目录里的任意 TelemetrySource 字段（反射绑定）
+ * 一个读数或一段静态文本。来源有三种: 内置读数 ({@link Builtin})、cfg 里的任意数据字段、固定文字。
  */
-public final class TextWidget extends AbstractHUDComponent implements HUDComponent {
+public final class TextWidget extends HUDComponent {
 
-    private final String id;
-    private final Font font;
-    private final int height;
-    private final int baselineAscent;
-    private final int width;
-    private final String align;
-    private final String source;
-    private final String label;
-    private final String unit;
-    private final String altSource;
-    private final boolean arrow;
-    private final String colorMode;
-    private final String staticText;
+	/** 内置读数。模板决定宽度, 演示值供预览 */
+	private enum Builtin {
+		IAS(SRC_IAS, "SPD", "  360", "  360"),
+		MACH(SRC_MACH, "M", " 0.85", " 0.85"),
+		ALTITUDE(SRC_ALTITUDE, "ALT", "  1024", "  1024"),
+		ENERGY(SRC_ENERGY, "E", "114514", "114514"),
+		AOA(SRC_AOA, "α", " 20", "  4"),
+		SEP(SRC_SEP, "SEP", "↑30  ", "↑30  "),
+		GLOAD(SRC_GLOAD, "G", "  2.0", "  2.0"),
+		FLAPS(SRC_FLAPS, null, "F100 ", "F 20 "),
+		AIRBRAKE(SRC_AIRBRAKE, null, "BRK ", ""),
+		GEAR(SRC_GEAR, null, "GEA", "GEA"),
+		TIME(SRC_TIME, null, "12:00", "12:00"),
+		FLAP_ANGLE(SRC_FLAP_ANGLE, null, "  0/100", " 20/100"),
+		THROTTLE(SRC_THROTTLE, null, "100", "100");
 
-    // 配置字段绑定
-    private final boolean fieldMode;
-    private final String field;
-    private final int precision;
-    private final String format;
-    private final DoubleSupplier valueSupplier;
-    private final IntSupplier precisionSupplier;
-    private final Supplier<String> unitSupplier;
-    private final VisibilityExpressionEvaluator visibleEval;
-    private final VisibilityExpressionEvaluator naEval;
-    private final char[] valueBuf = new char[48];
-    private final String previewText;
-    private final boolean previewMode;
+		final String id;
+		/** null 表示不带名称 */
+		final String label;
+		final String template;
+		final String sample;
 
-    private String currentText = "";
-    private Color currentColor = Application.colorNum;
+		Builtin(String id, String label, String template, String sample) {
+			this.id = id;
+			this.label = label;
+			this.template = template;
+			this.sample = sample;
+		}
 
-    public TextWidget(WidgetBuildContext c) {
-        MiniHudWidget w = c.widget;
-        MinimalHUDContext ctx = c.ctx;
-        this.id = w.id;
-        this.previewMode = c.preview;
-        this.source = w.get(MiniHudProps.SOURCE, MiniHudProps.SRC_STATIC);
-        this.staticText = w.get(MiniHudProps.TEXT, "");
-        this.altSource = w.get(MiniHudProps.ALT_SOURCE, MiniHudProps.ALT_AUTO);
-        this.arrow = w.getBool(MiniHudProps.ARROW, true);
-        this.colorMode = w.get(MiniHudProps.COLOR, MiniHudProps.COLOR_NORMAL);
-        this.align = w.get(MiniHudProps.ALIGN, MiniHudProps.ALIGN_LEFT);
-        String fontMode = w.get(MiniHudProps.FONT, MiniHudProps.FONT_MAIN);
-        if (MiniHudProps.FONT_SMALL.equals(fontMode))
-            this.font = ctx.drawFontSmall;
-        else if (MiniHudProps.FONT_TINY.equals(fontMode))
-            this.font = ctx.drawFontSSmall;
-        else
-            this.font = ctx.drawFont;
-        this.height = ctx.hudFontSize;
-        // 默认按自身字体对齐；旧版行内小字原本与主字体共基线，通过 baseline=main 指定
-        int mainAscent = METRICS.getFontMetrics(ctx.drawFont).getAscent();
-        String baseline = w.get(MiniHudProps.BASELINE, MiniHudProps.BASELINE_FONT);
-        this.baselineAscent = MiniHudProps.BASELINE_MAIN.equals(baseline)
-                ? mainAscent : METRICS.getFontMetrics(font).getAscent();
+		static Builtin find(String id) {
+			for (Builtin b : values())
+				if (b.id.equals(id))
+					return b;
+			return null;
+		}
+	}
 
-        this.fieldMode = MiniHudProps.SRC_FIELD.equals(source);
-        MiniHudFieldCatalog.FieldDef def = null;
-        if (fieldMode) {
-            this.field = w.get(MiniHudProps.FIELD, "");
-            def = (c.catalog != null && !field.isEmpty()) ? c.catalog.get(field) : null;
-        } else {
-            this.field = "";
-        }
+	private final Builtin builtin;
+	private final FieldText field;
+	private final String label;
+	private final String altSource;
+	private final boolean arrow;
+	private final String colorMode;
+	private final double aoaWarnRatio;
 
-        String l = w.get(MiniHudProps.LABEL, null);
-        if (l == null)
-            l = fieldMode ? (def != null && def.label != null ? def.label : field)
-                    : defaultLabel(source);
-        this.label = l;
+	private final Font font;
+	private final int ascent;
+	private final int width;
+	private final int height;
+	private final String align;
+	private final boolean preview;
 
-        String u = w.get(MiniHudProps.UNIT, null);
-        if (u == null)
-            u = fieldMode ? (def != null && def.unit != null ? def.unit : "") : defaultUnit(source);
-        this.unit = u;
+	private String text;
+	private Color color = Application.colorNum;
 
-        int p = w.getInt(MiniHudProps.PRECISION, -1);
-        if (p < 0)
-            p = fieldMode ? (def != null ? def.precision : 2) : defaultPrecision(source);
-        this.precision = p;
-        this.format = fieldMode && def != null ? def.format : "";
+	public TextWidget(WidgetBuildContext c) {
+		MiniHudWidget w = c.widget;
+		MinimalHUDContext ctx = c.ctx;
+		String source = w.get(SOURCE, SRC_STATIC);
+		builtin = Builtin.find(source);
+		altSource = w.get(ALT_SOURCE, ALT_AUTO);
+		arrow = w.getBool(ARROW, true);
+		colorMode = w.get(COLOR, COLOR_NORMAL);
+		align = w.get(ALIGN, ALIGN_LEFT);
+		aoaWarnRatio = c.settings.getAoAWarningRatio();
+		preview = c.preview;
 
-        String template = w.get(MiniHudProps.TEMPLATE, "");
-        if (template.isEmpty())
-            template = defaultTemplate(fieldMode, def, source, label, unit, staticText);
-        // 预览值优先取组件自己的属性；老布局没有该属性时按来源生成默认演示值
-        if (w.props.containsKey(MiniHudProps.PREVIEW))
-            this.previewText = w.get(MiniHudProps.PREVIEW, "");
-        else
-            this.previewText = fieldMode ? buildPreview(def)
-                    : defaultPreview(source, label, staticText);
+		String customLabel = w.get(LABEL, null);
+		String template;
+		String sample;
+		if (SRC_FIELD.equals(source)) {
+			FieldDef def = fieldDef(c);
+			field = new FieldText(def);
+			label = customLabel != null ? customLabel : def.label;
+			String value = def.previewValue == null || def.previewValue.isEmpty() ? "8888" : def.previewValue;
+			template = sample = label + value + def.unit;
+		} else if (builtin != null) {
+			field = null;
+			label = builtin.label == null ? "" : customLabel != null ? customLabel : builtin.label;
+			template = label + builtin.template;
+			sample = label + builtin.sample;
+		} else {
+			field = null;
+			label = "";
+			template = sample = w.get(TEXT, "");
+		}
+		text = w.props.containsKey(PREVIEW) ? w.get(PREVIEW, "") : sample;
+		if (!preview && field == null && builtin == null)
+			text = w.get(TEXT, "");
 
-        double widthUnits = w.getDouble(MiniHudProps.WIDTH_UNITS, 0);
-        if (widthUnits > 0)
-            this.width = Math.max(1, Math.round((float) (widthUnits * ctx.hudFontSize)));
-        else
-            this.width = Math.max(1, HUDCalculator.getStringWidth(template, font));
+		String fontMode = w.get(FONT, FONT_MAIN);
+		font = FONT_SMALL.equals(fontMode) ? ctx.drawFontSmall
+				: FONT_TINY.equals(fontMode) ? ctx.drawFontSSmall : ctx.drawFont;
+		// 行内小字可以指定与主字体共用基线
+		ascent = GraphicsUtil.metrics(BASELINE_MAIN.equals(w.get(BASELINE, BASELINE_FONT)) ? ctx.drawFont : font)
+				.getAscent();
+		height = ctx.hudFontSize;
+		double widthUnits = w.getDouble(WIDTH_UNITS, 0);
+		String customTemplate = w.get(TEMPLATE, "");
+		width = Math.max(1, widthUnits > 0 ? Math.round((float) (widthUnits * ctx.hudFontSize))
+				: GraphicsUtil.metrics(font).stringWidth(customTemplate.isEmpty() ? template : customTemplate));
+	}
 
-        if (fieldMode && c.source != null) {
-            this.valueSupplier = ReflectBinder.resolveDouble(c.source, field);
-            this.precisionSupplier = def != null && def.precisionSource != null
-                    ? ReflectBinder.resolveInt(c.source, def.precisionSource)
-                    : null;
-            this.unitSupplier = def != null && def.unitSource != null
-                    ? ReflectBinder.resolveString(c.source, def.unitSource)
-                    : null;
-            this.visibleEval = def != null && def.visibleWhen != null
-                    ? new VisibilityExpressionEvaluator(def.visibleWhen, c.source)
-                    : null;
-            this.naEval = def != null && def.naWhen != null
-                    ? new VisibilityExpressionEvaluator(def.naWhen, c.source)
-                    : null;
-        } else {
-            this.valueSupplier = null;
-            this.precisionSupplier = null;
-            this.unitSupplier = null;
-            this.visibleEval = null;
-            this.naEval = null;
-        }
-        this.currentText = previewText;
-    }
+	private static FieldDef fieldDef(WidgetBuildContext c) {
+		String key = c.widget.get(FIELD, "");
+		FieldDef def = c.catalog.get(key);
+		if (def == null)
+			def = FieldDef.unlisted(key);
+		String unit = c.widget.get(UNIT, null);
+		int precision = c.widget.getInt(PRECISION, -1);
+		return def.withStyle(unit != null ? unit : def.unit, precision >= 0 ? precision : def.precision);
+	}
 
-    private static final java.awt.image.BufferedImage METRICS_IMG = new java.awt.image.BufferedImage(1, 1,
-            java.awt.image.BufferedImage.TYPE_INT_ARGB);
-    private static final Graphics2D METRICS = METRICS_IMG.createGraphics();
+	@Override
+	public Dimension getPreferredSize() {
+		return new Dimension(width, height);
+	}
 
-    @Override
-    public String getId() {
-        return id;
-    }
+	@Override
+	public void onFrame(Frame f) {
+		// 预览停在组件自己的演示文字上
+		if (preview)
+			return;
+		if (field != null) {
+			field.update(f);
+			text = field.visible() ? label + field + field.unit() : "";
+		} else if (builtin != null) {
+			text = read(f);
+		}
+		color = color(f);
+	}
 
-    @Override
-    public Dimension getPreferredSize() {
-        return new Dimension(width, height);
-    }
+	private String read(Frame f) {
+		switch (builtin) {
+		case IAS:
+			return label + number(f.get(Var.IAS), 5, 0);
+		case MACH:
+			return label + number(f.get(Var.MACH), 5, 2);
+		case ALTITUDE:
+			boolean radar = ALT_RADAR.equals(altSource) && f.has(Var.RADIO_ALTITUDE)
+					|| ALT_AUTO.equals(altSource) && f.is(Var.NEAR_GROUND);
+			return label + (radar ? "R" + number(f.get(Var.RADIO_ALTITUDE), 5, 0)
+					: number(f.get(Var.ALTITUDE), 6, 0));
+		case ENERGY:
+			return label + number(f.get(Var.ENERGY_HEIGHT), 5, 0);
+		case AOA:
+			return label + number(f.get(Var.AOA), 3, 0);
+		case SEP:
+			double sep = f.get(Var.SEP);
+			return label + (arrow ? sep > 0 ? "↑" : "↓" : "") + number(sep, -4, 0);
+		case GLOAD:
+			double g = f.get(Var.NY);
+			// 平飞时过载没有信息量, 让位给剩余燃油时间
+			return g > 1.5 || g < -0.5 ? label + number(g, 5, 1) : "L" + fuelTime(f);
+		case FLAPS:
+			if (f.get(Var.FLAPS) > 0)
+				return "F" + number(f.get(Var.FLAPS), 3, 0);
+			return f.fm.hasFM() && f.fm.blkx.isVWing ? "W" + number(f.get(Var.WING_SWEEP) * 100, 3, 0) : "";
+		case AIRBRAKE:
+			return f.get(Var.AIRBRAKE) > 0 ? "BRK" : "";
+		case GEAR:
+			return f.get(Var.GEAR) > 0 ? "GEA" : "";
+		case TIME:
+			return fuelTime(f);
+		case FLAP_ANGLE:
+			return number(f.get(Var.FLAPS), 3, 0) + "/" + number(f.get(Var.FLAPS_LIMIT), 3, 0);
+		default:
+			return number(f.get(Var.THROTTLE), 3, 0);
+		}
+	}
 
-    public String getCurrentText() {
-        return currentText;
-    }
+	/** @param width 占几个字符, 负数为左对齐。缺失时也占满, 免得后面的内容左右跳 */
+	private static String number(double v, int width, int precision) {
+		return Double.isNaN(v) ? String.format("%" + width + "s", "-")
+				: String.format("%" + width + "." + precision + "f", v);
+	}
 
-    /** 配置字段每帧更新（EDT 上读取 TelemetrySource，沿用 FieldOverlay 先例）。 */
-    public void updateData(TelemetrySource source) {
-        if (previewMode || !fieldMode || valueSupplier == null || source == null)
-            return;
-        double v = valueSupplier.getAsDouble();
-        if (visibleEval != null && !visibleEval.evaluate(v)) {
-            currentText = "";
-            return;
-        }
-        String value;
-        if (isSentinel(v) || (naEval != null && naEval.evaluate(v))) {
-            value = "-";
-        } else if ("TIME_MM_SS".equals(format)) {
-            int len = FastNumberFormatter.formatTime(v, valueBuf);
-            value = new String(valueBuf, 0, len);
-        } else {
-            int p = precisionSupplier != null ? precisionSupplier.getAsInt() : precision;
-            int len = FastNumberFormatter.format(v, valueBuf, p);
-            value = new String(valueBuf, 0, len);
-        }
-        String u = unit;
-        if (unitSupplier != null) {
-            String dynamic = unitSupplier.get();
-            if (dynamic != null)
-                u = dynamic;
-        }
-        currentText = label + value + u;
-        currentColor = Application.colorNum;
-    }
+	private static String fuelTime(Frame f) {
+		double millis = f.get(Var.FUEL_MILLIS);
+		if (Double.isNaN(millis))
+			return "-";
+		long seconds = (long) millis / 1000;
+		if (seconds >= 100 * 60)
+			return String.format("%.0f", millis / 60000);
+		return String.format("%02d'%02d", seconds / 60, seconds % 60 / 10 * 10);
+	}
 
-    @Override
-    public void onDataUpdate(HUDData data) {
-        if (data == null || fieldMode || previewMode)
-            return;
-        switch (source) {
-            case MiniHudProps.SRC_IAS:
-                currentText = label + String.format("%5.0f", data.ias);
-                break;
-            case MiniHudProps.SRC_MACH:
-                currentText = label + String.format("%5.2f", data.mach);
-                break;
-            case MiniHudProps.SRC_ALTITUDE:
-                boolean radar = MiniHudProps.ALT_RADAR.equals(altSource) && data.radioAltitudeValid;
-                if (MiniHudProps.ALT_AUTO.equals(altSource))
-                    radar = data.warnAltitude;
-                currentText = label + (radar ? String.format("R%5.0f", data.radioAltitude)
-                        : String.format("%6.0f", data.altitude));
-                break;
-            case MiniHudProps.SRC_ENERGY:
-                currentText = label + String.format("%5.0f", data.energyM);
-                break;
-            case MiniHudProps.SRC_AOA:
-                currentText = label + String.format("%3.0f", data.aoa);
-                break;
-            case MiniHudProps.SRC_SEP:
-                String arrowChar = arrow ? (data.verticalSpeed > 0 ? "↑" : "↓") : "";
-                currentText = label + arrowChar + String.format("%-4.0f", data.verticalSpeed);
-                break;
-            case MiniHudProps.SRC_GLOAD:
-                if (data.gLoad > 1.5 || data.gLoad < -0.5)
-                    currentText = label + String.format("%5.1f", data.gLoad);
-                else
-                    currentText = (data.timeStr != null && !data.timeStr.isEmpty()) ? "L" + data.timeStr : "";
-                break;
-            case MiniHudProps.SRC_FLAPS:
-                currentText = data.flapsWingStr;
-                break;
-            case MiniHudProps.SRC_AIRBRAKE:
-                currentText = data.airbrakeStr;
-                break;
-            case MiniHudProps.SRC_GEAR:
-                currentText = data.gearStr;
-                break;
-            case MiniHudProps.SRC_TIME:
-                currentText = data.timeStr != null ? data.timeStr : "";
-                break;
-            case MiniHudProps.SRC_FLAP_ANGLE:
-                currentText = String.format("%3.0f/%3.0f", data.flaps, data.flapAllowAngle);
-                break;
-            case MiniHudProps.SRC_THROTTLE:
-                currentText = String.format("%3d", data.throttle);
-                break;
-            case MiniHudProps.SRC_STATIC:
-            default:
-                currentText = staticText;
-                break;
-        }
-        currentColor = colorFor(data);
-    }
+	private Color color(Frame f) {
+		return warns(f) ? Application.colorWarning : Application.colorNum;
+	}
 
-    private Color colorFor(HUDData data) {
-        if (MiniHudProps.COLOR_AOA.equals(colorMode))
-            return data.aoaColor != null ? data.aoaColor : Application.colorNum;
-        if (MiniHudProps.COLOR_WARNING.equals(colorMode))
-            return Application.colorWarning;
-        if (!MiniHudProps.COLOR_AUTO.equals(colorMode))
-            return Application.colorNum;
-        switch (source) {
-            case MiniHudProps.SRC_IAS:
-            case MiniHudProps.SRC_MACH:
-                return data.warnVne ? Application.colorWarning : Application.colorNum;
-            case MiniHudProps.SRC_ALTITUDE:
-                return data.warnAltitude ? Application.colorWarning : Application.colorNum;
-            case MiniHudProps.SRC_FLAPS:
-            case MiniHudProps.SRC_AIRBRAKE:
-            case MiniHudProps.SRC_GEAR:
-                return data.warnConfiguration ? Application.colorWarning : Application.colorNum;
-            default:
-                return Application.colorNum;
-        }
-    }
+	private boolean warns(Frame f) {
+		// 数据字段一向只用普通色
+		if (field != null)
+			return false;
+		if (COLOR_WARNING.equals(colorMode))
+			return true;
+		if (COLOR_AOA.equals(colorMode))
+			return f.get(Var.AOA_MARGIN) < aoaWarnRatio;
+		if (!COLOR_AUTO.equals(colorMode) || builtin == null)
+			return false;
+		switch (builtin) {
+		case IAS:
+		case MACH:
+			return f.is(Var.OVERSPEED);
+		case ALTITUDE:
+			return f.is(Var.NEAR_GROUND);
+		case FLAPS:
+		case AIRBRAKE:
+		case GEAR:
+			return f.is(Var.CONFIG_MOVING);
+		default:
+			return false;
+		}
+	}
 
-    @Override
-    public void draw(Graphics2D g2d, int x, int y) {
-        if (font == null || currentText == null || currentText.isEmpty())
-            return;
-        g2d.setFont(font);
-        int baseline = y + baselineAscent;
-        int textWidth = g2d.getFontMetrics(font).stringWidth(currentText);
-        int dx = 0;
-        if (MiniHudProps.ALIGN_CENTER.equals(align))
-            dx = Math.max(0, (width - textWidth) / 2);
-        else if (MiniHudProps.ALIGN_RIGHT.equals(align))
-            dx = Math.max(0, width - textWidth);
-        UIBaseElements.__drawStringShade(g2d, x + dx, baseline, 1, currentText, font, currentColor);
-    }
-
-    /** 8111 退化帧常见哨兵值：-65535、绝对零度水温/油温；不直接显示。 */
-    private boolean isSentinel(double v) {
-        if (Double.isNaN(v) || Double.isInfinite(v))
-            return true;
-        if (v == -65535)
-            return true;
-        String f = field != null ? field.toLowerCase() : "";
-        return f.contains("temp") && v < -100;
-    }
-
-    private String buildPreview(MiniHudFieldCatalog.FieldDef def) {
-        String sample = def != null && def.previewValue != null && !def.previewValue.isEmpty()
-                ? def.previewValue
-                : "8888";
-        return label + sample + unit;
-    }
-
-    private static String defaultLabel(String source) {
-        switch (source) {
-            case MiniHudProps.SRC_MACH:
-                return "M";
-            case MiniHudProps.SRC_AOA:
-                return "α";
-            case MiniHudProps.SRC_SEP:
-                return "SEP";
-            case MiniHudProps.SRC_GLOAD:
-                return "G";
-            case MiniHudProps.SRC_ENERGY:
-                return "E";
-            case MiniHudProps.SRC_ALTITUDE:
-                return "ALT";
-            case MiniHudProps.SRC_IAS:
-                return "SPD";
-            default:
-                return "";
-        }
-    }
-
-    private static String defaultUnit(String source) {
-        return "";
-    }
-
-    private static int defaultPrecision(String source) {
-        switch (source) {
-            case MiniHudProps.SRC_MACH:
-                return 2;
-            case MiniHudProps.SRC_GLOAD:
-                return 1;
-            default:
-                return 0;
-        }
-    }
-
-    /** 预览演示值：与旧版默认预览一致，避免组件在无数据时显示宽度模板里的占位值。 */
-    private static String defaultPreview(String source, String label, String staticText) {
-        switch (source) {
-            case MiniHudProps.SRC_IAS:
-                return label + "  360";
-            case MiniHudProps.SRC_MACH:
-                return label + " 0.85";
-            case MiniHudProps.SRC_ALTITUDE:
-                return label + "  1024";
-            case MiniHudProps.SRC_ENERGY:
-                return label + "114514";
-            case MiniHudProps.SRC_AOA:
-                return label + "  4";
-            case MiniHudProps.SRC_SEP:
-                return label + "↑30  ";
-            case MiniHudProps.SRC_GLOAD:
-                return label + "  2.0";
-            case MiniHudProps.SRC_FLAPS:
-                return "F 20 ";
-            case MiniHudProps.SRC_AIRBRAKE:
-                return "";
-            case MiniHudProps.SRC_GEAR:
-                return "GEA";
-            case MiniHudProps.SRC_TIME:
-                return "12:00";
-            case MiniHudProps.SRC_FLAP_ANGLE:
-                return " 20/100";
-            case MiniHudProps.SRC_THROTTLE:
-                return "100";
-            case MiniHudProps.SRC_STATIC:
-            default:
-                return staticText;
-        }
-    }
-
-    private static String defaultTemplate(boolean fieldMode, MiniHudFieldCatalog.FieldDef def, String source,
-            String label, String unit, String staticText) {
-        if (!fieldMode) {
-            switch (source) {
-                case MiniHudProps.SRC_IAS:
-                    return label + "  360";
-                case MiniHudProps.SRC_MACH:
-                    return label + " 0.85";
-                case MiniHudProps.SRC_ALTITUDE:
-                    return label + "  1024";
-                case MiniHudProps.SRC_ENERGY:
-                    return label + "114514";
-                case MiniHudProps.SRC_AOA:
-                    return label + " 20";
-                case MiniHudProps.SRC_SEP:
-                    return label + "↑30  ";
-                case MiniHudProps.SRC_GLOAD:
-                    return label + "  2.0";
-                case MiniHudProps.SRC_FLAPS:
-                    return "F100 ";
-                case MiniHudProps.SRC_AIRBRAKE:
-                    return "BRK ";
-                case MiniHudProps.SRC_GEAR:
-                    return "GEA";
-                case MiniHudProps.SRC_TIME:
-                    return "12:00";
-                case MiniHudProps.SRC_FLAP_ANGLE:
-                    return "  0/100";
-                case MiniHudProps.SRC_THROTTLE:
-                    return "100";
-                default:
-                    return staticText;
-            }
-        }
-        String sample = def != null && def.previewValue != null && !def.previewValue.isEmpty()
-                ? def.previewValue
-                : "8888";
-        return label + sample + unit;
-    }
+	@Override
+	public void draw(Graphics2D g, int x, int y) {
+		if (text.isEmpty())
+			return;
+		int spare = Math.max(0, width - g.getFontMetrics(font).stringWidth(text));
+		int dx = ALIGN_CENTER.equals(align) ? spare / 2 : ALIGN_RIGHT.equals(align) ? spare : 0;
+		HudPainter.text(g, x + dx, y + ascent, text, font, color);
+	}
 }

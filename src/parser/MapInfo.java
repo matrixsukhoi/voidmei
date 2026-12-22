@@ -1,164 +1,65 @@
 package parser;
 
-import prog.Application;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-class zb {
-	double x;
-	double y;
-}
+/** /map_info.json: 地图尺寸和网格。没拿到的字段为 0 */
+public final class MapInfo {
+	private static final double[] NONE = { 0, 0 };
+	public static final MapInfo EMPTY = new MapInfo("");
 
-public class MapInfo {
-	private static final java.util.regex.Pattern GRID_SIZE_PATTERN = java.util.regex.Pattern
-			.compile("\"grid_size\"\\s*:\\s*\\[\\s*(-?[\\d.eE+-]+)\\s*,\\s*(-?[\\d.eE+-]+)\\s*\\]");
-	/** 地图代数：飞行记录底图缓存用它区分同尺寸的不同地图。 */
-	private static final java.util.regex.Pattern MAP_GENERATION_PATTERN = java.util.regex.Pattern
-			.compile("\"map_generation\"\\s*:\\s*(-?\\d+)");
-	// 二元素数组统一用正则解析：老 getMapInfoParserArray 按固定空格位移，遇到紧凑 JSON 会错位。
-	// TODO: 8111 JSON 解析全量迁移到标准库后删除这段手写解析（见根 CLAUDE.md「依赖策略」）。
-	private static final java.util.regex.Pattern GRID_STEPS_PATTERN = pairPattern("grid_steps");
-	private static final java.util.regex.Pattern GRID_ZERO_PATTERN = pairPattern("grid_zero");
-	private static final java.util.regex.Pattern MAP_MAX_PATTERN = pairPattern("map_max");
-	private static final java.util.regex.Pattern MAP_MIN_PATTERN = pairPattern("map_min");
+	public final double grid_stepsX;
+	public final double grid_stepsY;
+	public final double grid_zeroX;
+	public final double grid_zeroY;
+	/**
+	 * 网格覆盖的物理尺寸(米): 归一化坐标 × 本值 = 世界米数。
+	 * 真机上它与 {@link #cmapmaxsizeX} 不相等, 不能互相代替
+	 */
+	public final double grid_sizeX;
+	public final double grid_sizeY;
+	public final double map_minX;
+	public final double map_minY;
+	/** 整张地图的尺寸 (map_max - map_min) */
+	public final double cmapmaxsizeX;
+	public final double cmapmaxsizeY;
+	/** 换一张地图就加一; 用来区分同尺寸的不同地图 */
+	public final int map_generation;
 
-	private static java.util.regex.Pattern pairPattern(String key) {
-		return java.util.regex.Pattern.compile("\"" + key
-				+ "\"\\s*:\\s*\\[\\s*(-?[\\d.eE+-]+)\\s*,\\s*(-?[\\d.eE+-]+)\\s*\\]");
-	}
+	/** 网格编号: 归一化坐标 × mapStage + inGameOffset; 没有网格信息时为 NaN */
+	final double mapStage;
+	final double inGameOffset;
 
-	private static double[] parsePair(java.util.regex.Pattern p, String text) {
-		java.util.regex.Matcher m = p.matcher(text);
-		if (!m.find())
-			return null;
-		try {
-			return new double[] { Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2)) };
-		} catch (NumberFormatException e) {
-			return null;
-		}
-	}
-	String s;
-	public double grid_stepsX;
-	public double grid_stepsY;
-	public double grid_zeroX;
-	public double grid_zeroY;
-	// 地图网格覆盖的物理尺寸(米): map_obj 归一化坐标 × 本值 = 世界米数
-	// 注意不能用 cmapmaxsize(map_max-map_min) 代替: 真机快照里二者不相等
-	public double grid_sizeX;
-	public double grid_sizeY;
-	public int map_generation;
-	public double map_maxX;
-	public double map_maxY;
-	public double map_minX;
-	public double map_minY;
-	public double cmapmaxsizeX;
-	public double cmapmaxsizeY;
+	private MapInfo(String json) {
+		double[] steps = pair(json, "grid_steps");
+		double[] zero = pair(json, "grid_zero");
+		double[] size = pair(json, "grid_size");
+		double[] max = pair(json, "map_max");
+		double[] min = pair(json, "map_min");
+		grid_stepsX = steps[0];
+		grid_stepsY = steps[1];
+		grid_zeroX = zero[0];
+		grid_zeroY = zero[1];
+		grid_sizeX = size[0];
+		grid_sizeY = size[1];
+		map_minX = min[0];
+		map_minY = min[1];
+		cmapmaxsizeX = max[0] - min[0];
+		cmapmaxsizeY = max[1] - min[1];
+		Matcher m = Pattern.compile("\"map_generation\"\\s*:\\s*(\\d{1,9})").matcher(json);
+		map_generation = m.find() ? Integer.parseInt(m.group(1)) : 0;
 
-	public double inGameOffset; // 游戏内地图的偏移量
-	zb tp;
-	public double mapStage;
-
-	double StringtoFloat(String a) {
-		if (a.length() != 0)
-			return Float.parseFloat(a);
-		else
-			return 0;
-
-	}
-
-	public zb getMapInfoParserArray(String t) {
-		int bix;
-		int eix;
-		zb a = new zb();
-		bix = s.indexOf(t);
-
-		if (bix >= 0) {
-			eix = bix;
-			while (s.charAt(eix) != ':') {
-				eix++;
-			}
-			eix++;
-			bix = eix + 3;
-			while (s.charAt(eix) != ',') {
-				eix++;
-				if (eix == s.length() + 1)
-					break;
-			}
-
-			a.x = StringtoFloat(s.substring(bix, eix));
-
-			bix = eix + 2;
-			while (s.charAt(eix) != ']') {
-				eix++;
-				if (eix == s.length() + 1)
-					break;
-			}
-			eix = eix - 1;
-
-			a.y = StringtoFloat(s.substring(bix, eix));
-
-		}
-		return a;
-
+		mapStage = (max[0] + max[1]) * 2 / (steps[0] + steps[1]);
+		inGameOffset = ((zero[1] - zero[0]) - (max[0] + max[1])) / (steps[0] + steps[1]);
 	}
 
 	public static MapInfo parse(String json) {
-		MapInfo info = new MapInfo();
-		info.update(json);
-		return info;
+		return new MapInfo(json);
 	}
 
-	public void update(String S) {
-		s = S;
-		// System.out.print(s);
-		// grid_size 用容错正则单独解析: 距离换算依赖它, 不随原文空格格式变化
-		java.util.regex.Matcher gs = GRID_SIZE_PATTERN.matcher(s);
-		if (gs.find()) {
-			grid_sizeX = Double.parseDouble(gs.group(1));
-			grid_sizeY = Double.parseDouble(gs.group(2));
-		}
-		java.util.regex.Matcher mg = MAP_GENERATION_PATTERN.matcher(s);
-		if (mg.find()) {
-			try {
-				map_generation = Integer.parseInt(mg.group(1));
-			} catch (NumberFormatException e) {
-				map_generation = 0;
-			}
-		}
-		double[] v = parsePair(GRID_STEPS_PATTERN, s);
-		if (v == null) {
-			tp = getMapInfoParserArray("grid_steps");
-			v = new double[] { tp.x, tp.y };
-		}
-		grid_stepsX = v[0];
-		grid_stepsY = v[1];
-
-		v = parsePair(GRID_ZERO_PATTERN, s);
-		if (v == null) {
-			tp = getMapInfoParserArray("grid_zero");
-			v = new double[] { tp.x, tp.y };
-		}
-		grid_zeroX = v[0];
-		grid_zeroY = v[1];
-
-		v = parsePair(MAP_MAX_PATTERN, s);
-		if (v == null) {
-			tp = getMapInfoParserArray("map_max");
-			v = new double[] { tp.x, tp.y };
-		}
-		map_maxX = v[0];
-		map_maxY = v[1];
-
-		v = parsePair(MAP_MIN_PATTERN, s);
-		if (v == null) {
-			tp = getMapInfoParserArray("map_min");
-			v = new double[] { tp.x, tp.y };
-		}
-		map_minX = v[0];
-		map_minY = v[1];
-		cmapmaxsizeX = map_maxX - map_minX;
-		cmapmaxsizeY = map_maxY - map_minY;
-		inGameOffset = ((grid_zeroY - grid_zeroX) - (map_maxX + map_maxY)) / (grid_stepsX + grid_stepsY);
-		mapStage = (map_maxX + map_maxY) * 2 / (grid_stepsX + grid_stepsY);
-
-		// Application.debugPrint("ingame mapinfo offset:" + inGameOffset + "map stage: " + mapStage);
+	private static double[] pair(String json, String key) {
+		String number = "\\s*(-?\\d[\\d.eE+-]*)\\s*";
+		Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\\[" + number + "," + number + "\\]").matcher(json);
+		return m.find() ? new double[] { Double.parseDouble(m.group(1)), Double.parseDouble(m.group(2)) } : NONE;
 	}
 }

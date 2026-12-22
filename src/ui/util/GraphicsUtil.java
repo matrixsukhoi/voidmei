@@ -1,70 +1,36 @@
 package ui.util;
 
 import java.awt.BasicStroke;
+import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.Stroke;
+import java.awt.image.BufferedImage;
 
 import prog.Application;
 
-/**
- * Utility for Graphics2D rendering operations.
- * Provides optimized stroke factories and drawing helpers.
- */
-public class GraphicsUtil {
+/** 自绘面板共用的绘图小工具 */
+public final class GraphicsUtil {
+	private static final Graphics2D OFF_SCREEN = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
 
-    /**
-     * Configure standard rendering hints for overlay painting.
-     *
-     * Applies consistent anti-aliasing and performance settings used across
-     * all overlay paintComponent methods. This consolidates the 4-line pattern
-     * repeated 30+ times in the codebase.
-     *
-     * @param g2d The Graphics2D context to configure
-     */
-    public static void configureOverlayRendering(Graphics2D g2d) {
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, Application.graphAASetting);
-        g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, Application.textAASetting);
-        g2d.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION,
-                RenderingHints.VALUE_ALPHA_INTERPOLATION_SPEED);
-        g2d.setRenderingHint(RenderingHints.KEY_COLOR_RENDERING,
-                RenderingHints.VALUE_COLOR_RENDER_SPEED);
-    }
+	private GraphicsUtil() {
+	}
 
-    /**
-     * Creates a stroke with precise endpoints (no cap extension).
-     *
-     * Use this for lines that must align exactly with component boundaries.
-     * The default BasicStroke uses CAP_SQUARE which extends the line by
-     * half the stroke width at each endpoint.
-     *
-     * @param width The stroke width in pixels
-     * @return A BasicStroke with CAP_BUTT (no endpoint extension)
-     */
-    public static Stroke createPreciseStroke(float width) {
-        return new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
-    }
+	/** 用户的抗锯齿设置, 加上偏向速度的混色选项 */
+	public static void configureOverlayRendering(Graphics2D g) {
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, Application.graphAASetting);
+		g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, Application.textAASetting);
+		g.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION, RenderingHints.VALUE_ALPHA_INTERPOLATION_SPEED);
+		g.setRenderingHint(RenderingHints.KEY_COLOR_RENDERING, RenderingHints.VALUE_COLOR_RENDER_SPEED);
+	}
 
-    /**
-     * Creates a stroke with precise endpoints and custom join style.
-     *
-     * @param width The stroke width in pixels
-     * @param join  The join style (e.g., BasicStroke.JOIN_ROUND)
-     * @return A BasicStroke with CAP_BUTT
-     */
-    public static Stroke createPreciseStroke(float width, int join) {
-        return new BasicStroke(width, BasicStroke.CAP_BUTT, join);
-    }
+	/** 端点不外延的画笔。默认画笔会在两端各多画半个线宽, 需要与边界对齐时用这个 */
+	public static BasicStroke createPreciseStroke(float width) {
+		return new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER);
+	}
 
-    /**
-     * Creates a stroke with rounded endpoints.
-     *
-     * Use this for decorative lines where smooth endpoints are desired.
-     *
-     * @param width The stroke width in pixels
-     * @return A BasicStroke with CAP_ROUND
-     */
-    public static Stroke createRoundedStroke(float width) {
-        return new BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-    }
+	/** 排版时量文字用; 那时还没有真正的画布 */
+	public static FontMetrics metrics(Font font) {
+		return OFF_SCREEN.getFontMetrics(font);
+	}
 }

@@ -1,7 +1,6 @@
 package parser;
 import prog.util.StringHelper;
 
-import prog.Service;
 
 public class Indicators{
 	public String valid;
@@ -57,7 +56,7 @@ public class Indicators{
 
 	public void init() {
 		//Application.debugPrint("indicator初始化了");
-		valid = Service.nastring;
+		valid = "-";
 		fuelnum=0;
 		fuel = new double[5];
 		flag = false;

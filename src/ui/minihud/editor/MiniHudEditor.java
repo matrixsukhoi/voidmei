@@ -28,7 +28,7 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JTextField;
 
-import prog.config.MiniHudFieldCatalog;
+import prog.config.FieldDef;
 import ui.minihud.HUDWidgetSpec;
 import ui.minihud.HUDWidgetRegistry;
 import ui.minihud.MiniHudDocument;
@@ -1117,7 +1117,7 @@ public final class MiniHudEditor {
         JMenu data = new JMenu("数据字段");
         String lastGroup = null;
         JMenu group = null;
-        for (MiniHudFieldCatalog.FieldDef def : host.getFieldCatalog().all()) {
+        for (FieldDef def : host.getFieldCatalog().all()) {
             String g = def.group != null ? def.group : "其他";
             if (!g.equals(lastGroup)) {
                 group = new JMenu(g);
@@ -1185,7 +1185,7 @@ public final class MiniHudEditor {
         JMenu replace = new JMenu(title);
         String lastGroup = null;
         JMenu group = null;
-        for (MiniHudFieldCatalog.FieldDef def : host.getFieldCatalog().all()) {
+        for (FieldDef def : host.getFieldCatalog().all()) {
             String g = def.group != null ? def.group : "其他";
             if (!g.equals(lastGroup)) {
                 group = new JMenu(g);
@@ -1208,7 +1208,7 @@ public final class MiniHudEditor {
         MiniHudWidget w = host.getDoc().find(primaryId);
         if (w == null || !MiniHudProps.TYPE_TEXT.equals(w.type))
             return;
-        MiniHudFieldCatalog.FieldDef def = host.getFieldCatalog().get(fieldKey);
+        FieldDef def = host.getFieldCatalog().get(fieldKey);
         pushUndo();
         w.set(MiniHudProps.SOURCE, MiniHudProps.SRC_FIELD);
         w.set(MiniHudProps.FIELD, fieldKey);
@@ -1314,7 +1314,7 @@ public final class MiniHudEditor {
                     "过载 G", "襟翼/可变翼", "减速板", "起落架", "时间", "襟翼角", "油门" });
             source.setSelectedIndex(sourceIndex(w.get(MiniHudProps.SOURCE, MiniHudProps.SRC_STATIC)));
             final JComboBox<String> field = new JComboBox<>();
-            for (MiniHudFieldCatalog.FieldDef def : host.getFieldCatalog().all())
+            for (FieldDef def : host.getFieldCatalog().all())
                 field.addItem(def.key);
             String curField = w.get(MiniHudProps.FIELD, "");
             if (!curField.isEmpty())
@@ -1376,7 +1376,7 @@ public final class MiniHudEditor {
                     "数据字段", "襟翼角", "速度比", "油门", "AoA", "机动" });
             source.setSelectedIndex(barSourceIndex(w.get(MiniHudProps.BAR_SOURCE, MiniHudProps.BAR_FIELD)));
             final JComboBox<String> field = new JComboBox<>();
-            for (MiniHudFieldCatalog.FieldDef def : host.getFieldCatalog().all())
+            for (FieldDef def : host.getFieldCatalog().all())
                 field.addItem(def.key);
             String curField = w.get(MiniHudProps.FIELD, "");
             if (!curField.isEmpty())

@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.Properties;
-import prog.Application;
+import prog.util.Logger;
 
 /**
  * Properties file reader/writer utility.
@@ -31,11 +31,9 @@ public class Config {
             propertie.load(inputFile);
             inputFile.close();
         } catch (FileNotFoundException ex) {
-            Application.debugPrint("读取属性文件--->失败！- 原因：文件路径错误或者文件不存在");
-            ex.printStackTrace();
+            Logger.warn("Config", "文件不存在: " + filePath);
         } catch (IOException ex) {
-            Application.debugPrint("装载文件--->失败!");
-            ex.printStackTrace();
+            Logger.error("Config", "读取失败: " + filePath, ex);
         }
     }
 

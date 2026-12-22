@@ -8,7 +8,7 @@
 用法:
   python script/build.py compile            编译 src/ -> bin/
   python script/build.py test [suite]       编译并运行单元测试
-                                           (suite: atmosphere|piston|spitfire|tempest|visibility|voicepack|all)
+                                           (suite: atmosphere|piston|spitfire|tempest|condition|voicepack|all)
   python script/build.py jar                打 VoidMei.jar (版本号注入 MANIFEST)
   python script/build.py exe                launch4j 打 VoidMei.exe (版本号注入 EXE 资源)
   python script/build.py dist               jar+exe 后组装完整分发包 -> dist/VoidMei_v*.zip
@@ -172,16 +172,16 @@ def cmd_run():
 SUITES = [
     ("atmosphere", "AtmosphereModel Tests", "TestAtmosphereModel"),
     ("piston", "PistonPowerModel Tests", "TestPistonPowerModel"),
-    ("visibility", "VisibilityExpressionEvaluator Tests", "TestVisibilityExpressionEvaluator"),
+    ("condition", "Config Condition Tests", "TestCondition"),
     ("voicepack", "VoicePackConfig Tests", "TestVoicePackConfig"),
     ("fmstore", "FM Manager Store Tests", "TestFMStore"),
     ("fmpaths", "FM Data Paths Tests", "TestFMDataPaths"),
     ("fmhandle", "FM Handle Tests", "TestFMHandle"),
     # 真机 8111 退化帧场景 (2026-09-25 抓包快照): 空壳单键/部分缺失/indicators 残帧的防御行为
     ("real8111", "Real 8111 Scenario Tests", "TestReal8111Scenarios"),
-    ("overlay-visibility", "Overlay Visibility Race Tests", "TestOverlayVisibilityRace"),
+    ("overlay-visibility", "Overlay Visibility Tests", "TestOverlayVisibility"),
 ]
-SUITE_ALIASES = {"atm": "atmosphere", "power": "piston", "vis": "visibility", "voice": "voicepack"}
+SUITE_ALIASES = {"atm": "atmosphere", "power": "piston", "vis": "condition", "voice": "voicepack"}
 # 真机 FM 端到端验证套件 (用项目内 data/ 的真实 blkx 跑功率曲线核对): 名 -> (label, 测试类, 机型)
 # data/ 不进 git (CI 无数据时自动跳过, 本地跑过 fmdata 即有)
 FM_SUITES = {
@@ -207,7 +207,7 @@ def cmd_test(suite="all"):
     ensure_compiled()
     log("编译测试代码 test/ ...")
     tests = [str(p).replace("\\", "/") for p in (ROOT / "test").glob("*.java")]
-    run(["javac", "-encoding", "UTF-8", "-d", "bin", "-classpath", "bin"] + tests)
+    run(["javac", "-encoding", "UTF-8", "-d", "bin", "-classpath", os.pathsep.join(["bin", "dep/*"])] + tests)
 
     passed = failed = 0
     jobs = []  # (label, cls, extra_args); 套件互不依赖, 攒齐后并行跑

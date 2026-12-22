@@ -1,160 +1,96 @@
 package ui;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.Toolkit;
 import java.io.FileNotFoundException;
 
+import javax.swing.Icon;
 import javax.swing.SwingConstants;
 
 import com.alee.graphics.image.gif.GifIcon;
 import com.alee.laf.label.WebLabel;
-import com.alee.laf.panel.WebPanel;
 import com.alee.laf.rootpane.WebFrame;
 
 import prog.AlwaysOnTopCoordinator;
 import prog.Application;
-import prog.Controller;
+import prog.config.ConfigurationService;
+import prog.config.OverlaySettings;
+import prog.frame.Phase;
 import prog.i18n.Lang;
-import prog.Service;
+import prog.util.ExceptionHelper;
 
-public class StatusBar extends WebFrame implements Runnable {
-	/**
-	 * 
-	 */
-	private static final long serialVersionUID = 285137206980711202L;
-	public volatile boolean doit = true;
-	private prog.config.OverlaySettings settings;
-	Controller xc;
-	Service xs;
-	WebLabel statusLabel;
-	WebPanel panel;
-	int WIDTH;
-	int HEIGHT;
+/** 连接状态提示。进入对局几秒后隐藏, 离局再出现。只在 EDT 上使用 */
+public final class StatusBar {
+	private static final int WIDTH = 250;
+	private static final int HEIGHT = 80;
+	private static final long LINGER_MS = 3000;
 
-	public void init(Controller c, prog.config.OverlaySettings settings) {
-		xc = c;
-		this.settings = settings;
-		WIDTH = 250;
-		HEIGHT = 80;
+	private final OverlaySettings settings;
+	private final boolean enabled;
+	private WebFrame window;
+	private WebLabel label;
+	/** 进入对局的时刻, 0 = 不在局内 */
+	private long enteredMs;
 
-		this.setUndecorated(true);
+	public StatusBar(ConfigurationService config) {
+		settings = config.getOverlaySettings("StatusBar");
+		String on = config.getConfig("enableStatusBar");
+		enabled = on.isEmpty() || Boolean.parseBoolean(on);
+	}
 
-		int initialX = Toolkit.getDefaultToolkit().getScreenSize().width - WIDTH;
-		int initialY = 50;
+	public void update(Phase phase, long nowMs) {
+		if (!enabled)
+			return;
+		if (!phase.inSession())
+			enteredMs = 0;
+		else if (enteredMs == 0)
+			enteredMs = nowMs;
 
-		if (settings != null) {
-			initialX = settings.getWindowX(WIDTH);
-			initialY = settings.getWindowY(HEIGHT);
+		boolean visible = enteredMs == 0 || nowMs - enteredMs < LINGER_MS;
+		if (visible && window == null)
+			open();
+		if (window == null)
+			return;
+		if (visible) {
+			label.setText(phase == Phase.OFFLINE ? Lang.sWait : phase == Phase.WAITING ? Lang.sEnter : Lang.sCheck);
+			// 动图要靠重绘才会动
+			label.repaint();
 		}
+		if (window.isVisible() != visible)
+			window.setVisible(visible);
+	}
 
-		this.setBounds(initialX, initialY, WIDTH, HEIGHT);
-		WebPanel panel = new WebPanel();
-		panel.setSize(WIDTH, HEIGHT);
+	public void close() {
+		if (window == null)
+			return;
+		AlwaysOnTopCoordinator.getInstance().unregisterOverlay(window);
+		window.dispose();
+		window = null;
+	}
 
-		// ImageIcon I = new
-		// ImageIcon(Toolkit.getDefaultToolkit().createImage("image/loader.gif"));
-		GifIcon gif = null;
+	private void open() {
+		window = new WebFrame();
+		window.setTitle(Lang.sTitle);
+		WebLafSettings.setWindowOpaque(window);
+		window.setBounds(settings.getWindowX(WIDTH), settings.getWindowY(HEIGHT), WIDTH, HEIGHT);
+
+		String fontName = settings.getString("flightInfoFontC", "");
+		label = new WebLabel("", spinner());
+		label.setHorizontalAlignment(SwingConstants.CENTER);
+		label.setDrawShade(true);
+		label.setForeground(new Color(245, 248, 250, 240));
+		label.setShadeColor(Application.colorShadeShape);
+		label.setFont(fontName.isEmpty() ? Application.defaultFont : new Font(fontName, Font.PLAIN, 14));
+		label.setIconTextGap(3);
+		window.add(label);
+	}
+
+	private static Icon spinner() {
 		try {
-
-			gif = new GifIcon("image/facebook.gif");
+			return new GifIcon("image/facebook.gif");
 		} catch (FileNotFoundException e) {
-			// GIF图标文件不存在，使用统一异常处理
-			prog.util.ExceptionHelper.logAndContinue(e, "状态栏图标");
-		}
-
-		String FontName = "";
-		if (settings != null) {
-			FontName = settings.getString("flightInfoFontC", "");
-		}
-
-		Font f;
-		if (FontName != null && !FontName.isEmpty()) {
-			// Application.debugPrint(FontName);
-			f = new Font(FontName, Font.PLAIN, 14);
-		} else {
-			f = Application.defaultFont;
-		}
-
-		// WebImage webimage1=new WebImage(I);
-		// java.awt.Image L=Toolkit.getDefaultToolkit().createImage("image/loader.gif");
-		// Application.debugPrint(I);
-		// WebDecoratedImage Image1=new WebDecoratedImage(I);
-		// TooltipManager.setTooltip ( Image1, "Simple preferred-size image",
-		// TooltipWay.up );
-		// WebImage webimage1=new WebImage(I);
-		this.getWebRootPaneUI().setMiddleBg(new Color(0, 0, 0, 0));// 中部透明
-		this.getWebRootPaneUI().setTopBg(new Color(0, 0, 0, 0));// 顶部透明
-		this.getWebRootPaneUI().setBorderColor(new Color(0, 0, 0, 0));// 内描边透明
-		this.getWebRootPaneUI().setInnerBorderColor(new Color(0, 0, 0, 0));// 外描边透明
-
-		this.setUndecorated(true);
-
-		statusLabel = new WebLabel("", gif/* ,I */);
-		statusLabel.setHorizontalAlignment(SwingConstants.CENTER);
-		statusLabel.setDrawShade(true);
-		statusLabel.setForeground(new Color(245, 248, 250, 240));
-		statusLabel.setShadeColor(Application.colorShadeShape);
-		statusLabel.setFont(f);
-		statusLabel.setIconTextGap(3);
-
-		panel.setLayout(new BorderLayout());
-
-		panel.setWebColoredBackground(false);
-		panel.setBackground(new Color(0, 0, 0, 0));
-
-		this.add(panel);
-
-		// panel.add(webimage1,BorderLayout.LINE_START);
-		panel.add(statusLabel, BorderLayout.CENTER);
-		setTitle("StatusBar");
-		setShowWindowButtons(false);
-		setShowTitleComponent(false);
-		setShowResizeCorner(false);
-		setDefaultCloseOperation(3);
-		setTitle(Lang.sTitle);
-		AlwaysOnTopCoordinator.getInstance().registerOverlay(this);
-
-		setFocusable(false);
-		setFocusableWindowState(false);// 取消窗口焦点
-		setVisible(true);
-
-	}
-
-	@Override
-	public void dispose() {
-		// 在销毁前从 AlwaysOnTopCoordinator 注销，防止僵尸窗口复活
-		AlwaysOnTopCoordinator.getInstance().unregisterOverlay(this);
-		super.dispose();
-	}
-
-	public void S1() {
-		statusLabel.setText(Lang.sWait);
-		repaint();
-	}
-
-	public void S2() {
-		statusLabel.setText(Lang.sEnter);
-		repaint();
-	}
-
-	public void S3() {
-		statusLabel.setText(Lang.sCheck);
-		repaint();
-		// 使用统一异常处理替代冗余try-catch
-		prog.util.ExceptionHelper.sleepQuietly(3000);
-		this.dispose();
-	}
-
-	@Override
-	public void run() {
-		while (doit) {
-			// 使用统一异常处理替代冗余try-catch
-			prog.util.ExceptionHelper.sleepQuietly(100);
-			// Application.debugPrint("StatusBar执行了");
-			// Application.debugPrint("刷新了");
-			this.repaint();
+			ExceptionHelper.logAndContinue(e, "状态栏图标");
+			return null;
 		}
 	}
 }

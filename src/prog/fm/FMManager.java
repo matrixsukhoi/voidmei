@@ -59,11 +59,15 @@ public final class FMManager {
 		// 游戏循环与启动探测线程可能同时识别，串行加载
 		FMHandle handle;
 		synchronized (this) {
-			currentTarget = name;
-			if (name.equals(current.name) && current.hasFM())
-				return current; // 退局后重进同一机型
-			handle = resolve(name);
+			if (name.equals(currentTarget))
+				return current;
+			boolean loaded = name.equals(current.name) && current.hasFM();
+			handle = loaded ? current : resolve(name);
+			// 先换句柄再换目标: 上面不加锁的比较才不会拿到旧机的句柄
 			current = handle;
+			currentTarget = name;
+			if (loaded)
+				return handle; // 退局后重进同一机型
 		}
 		publish(handle);
 		return handle;

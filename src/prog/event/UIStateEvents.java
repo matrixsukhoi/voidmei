@@ -11,25 +11,14 @@ public final class UIStateEvents {
     }
 
     /**
-     * Published when the FM Print switch State changes.
-     * Payload: Boolean (new State)
-     */
-    public static final String FM_PRINT_SWITCH_CHANGED = "fmPrintSwitchChanged";
-
-    /**
      * Published when any configuration value is updated in memory.
      * Payload: String (the config key that changed)
      */
     public static final String CONFIG_CHANGED = "configChanged";
 
-    // 旧 FM_DATA_LOADED 事件（payload=String 机型名）已退役（P5）——
-    // FM 状态变化统一订阅 FM_CHANGED
-
     /**
-     * P2 重构新增：FMManager 管理的当前 FM 句柄发生变化（READY/MISSING/CORRUPT 落定，
-     * 或负缓存命中直接落 MISSING）。
-     * Payload: prog.fm.FMHandle（不可变句柄）。
-     * 发布线程 = FM-Loader 后台线程（同步派发），订阅方碰 Swing 必须自行 invokeLater。
+     * 当前飞机的 FM 换了（含缺失、损坏）。Payload: prog.fm.FMHandle。
+     * 在识别机型的线程上派发，订阅方碰 Swing 必须自行 invokeLater。
      */
     public static final String FM_CHANGED = "fmChanged";
 
@@ -61,6 +50,4 @@ public final class UIStateEvents {
      * Payload: Integer (key code)
      */
     public static final String FM_OVERLAY_TOGGLE = "fmOverlayToggle";
-
-    // Add more event types as needed
 }

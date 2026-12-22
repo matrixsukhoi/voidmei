@@ -1,91 +1,55 @@
 package ui.renderer;
 
-import java.awt.Dimension;
+import java.awt.Color;
+import java.awt.Font;
 import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.util.List;
 
 import prog.Application;
-import ui.model.DataField;
+import ui.model.FieldText;
 
-/**
- * BOS-style renderer for overlay fields.
- * Displays fields in a multi-column grid layout with number, label, and unit.
- */
-public class BOSStyleRenderer implements OverlayRenderer {
+/** 仿 BOS 的多列排版: 大号数值, 右侧上下叠放名称与单位。 */
+public final class BOSStyleRenderer {
 
-    // Cache TextGauges to maintain stroke caching
-    private java.util.Map<String, ui.component.TextGauge> gaugeCache = new java.util.HashMap<>();
+	private BOSStyleRenderer() {
+	}
 
-    @Override
-    public void render(Graphics2D g2d, List<DataField> fields, RenderContext ctx, int[] offset) {
-        g2d.setPaintMode();
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, Application.graphAASetting);
-        g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, Application.textAASetting);
-        g2d.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION,
-                RenderingHints.VALUE_ALPHA_INTERPOLATION_SPEED);
-        g2d.setRenderingHint(RenderingHints.KEY_COLOR_RENDERING,
-                RenderingHints.VALUE_COLOR_RENDER_SPEED);
+	public static void render(Graphics2D g, List<FieldText> fields, RenderContext ctx) {
+		// 隐藏的字段不占格, 后面的自动补位
+		int cell = 0;
+		int margin = ctx.fontSize >> 1;
+		for (FieldText field : fields) {
+			if (!field.visible())
+				continue;
+			int x = margin + cell % ctx.columnNum * 5 * ctx.fontSize;
+			int y = margin + cell / ctx.columnNum * ctx.numHeight;
+			drawCell(g, field, x, y, ctx);
+			cell++;
+		}
+	}
 
-        offset[0] = ctx.fontSize >> 1;
-        offset[1] = ctx.fontSize >> 1;
+	private static void drawCell(Graphics2D g, FieldText field, int x, int y, RenderContext ctx) {
+		int labelX = x + ((13 * ctx.fontSize) >> 2);
+		int labelSize = ctx.labelFont.getSize();
+		int valueWidth = g.getFontMetrics(ctx.numFont).charsWidth(field.chars(), 0, field.length());
+		int valueX = labelX - valueWidth - Math.max(4, ctx.fontSize / 4);
+		int valueY = (y + y + labelSize + ctx.unitFont.getSize()) >> 1;
 
-        int visibleIndex = 0;
-        // int fieldWidth = ctx.getFieldWidth(); // TextGauge handles layout internally
-        // based on font size
+		g.setFont(ctx.numFont);
+		g.setColor(Application.colorShadeShape);
+		g.drawChars(field.chars(), 0, field.length(), valueX + 1, valueY + 1);
+		g.setColor(Application.colorNum);
+		g.drawChars(field.chars(), 0, field.length(), valueX, valueY);
 
-        for (DataField field : fields) {
-            if (!field.visible) {
-                continue;
-            }
+		drawText(g, field.label, labelX, y, ctx.labelFont, Application.colorLabel);
+		drawText(g, field.unit(), labelX, y + labelSize, ctx.unitFont, Application.colorUnit);
+	}
 
-            ui.component.TextGauge gauge = gaugeCache.get(field.label);
-            if (gauge == null) {
-                gauge = new ui.component.TextGauge(field.label, field.unit);
-                gaugeCache.put(field.label, gauge);
-            }
-
-            // Update gauge state
-            gauge.update(field.currentValue);
-
-            // Sync dynamic unit
-            if (field.unit != null && !field.unit.equals(gauge.unit)) {
-                gauge.setUnit(field.unit);
-            }
-            // gauge.label/unit are final in current TextGauge, assuming they don't change
-            // frequently.
-            // If they do (e.g. dynamic unit change), we might need to update them too.
-            // For now, assume static metadata.
-
-            // Draw using zero-GC char buffer if available
-            gauge.draw(g2d, offset[0], offset[1], ctx.numFont, ctx.labelFont, ctx.unitFont, 1, field.buffer,
-                    field.length);
-
-            visibleIndex++;
-            updateOffset(visibleIndex, offset, ctx);
-        }
-    }
-
-    private void updateOffset(int visibleIndex, int[] offset, RenderContext ctx) {
-        if (visibleIndex % ctx.columnNum == 0) {
-            offset[1] += Math.round(1 * ctx.numHeight);
-            offset[0] = ctx.fontSize >> 1;
-        } else {
-            offset[0] += Math.round(5 * ctx.fontSize);
-        }
-    }
-
-    @Override
-    public Dimension calculatePreferredSize(List<DataField> fields, RenderContext ctx) {
-        int visibleCount = 0;
-        for (DataField field : fields) {
-            if (field.visible)
-                visibleCount++;
-        }
-
-        int width = ctx.getTotalWidth();
-        int height = ctx.getTotalHeight(visibleCount);
-
-        return new Dimension(width, height);
-    }
+	private static void drawText(Graphics2D g, String s, int x, int y, Font font, Color color) {
+		g.setFont(font);
+		g.setColor(Application.colorShadeShape);
+		g.drawString(s, x + 1, y + 1);
+		g.setColor(color);
+		g.drawString(s, x, y);
+	}
 }

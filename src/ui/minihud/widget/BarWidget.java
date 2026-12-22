@@ -1,402 +1,312 @@
 package ui.minihud.widget;
 
+import static ui.minihud.MiniHudProps.*;
+
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics2D;
-import java.util.function.DoubleSupplier;
 
 import prog.Application;
-import ui.component.AbstractHUDComponent;
+import prog.frame.Frame;
+import prog.frame.Var;
+import prog.frame.VarRef;
+import prog.util.Logger;
 import ui.component.HUDComponent;
 import ui.component.LinearGauge;
-import ui.minihud.MiniHudProps;
 import ui.minihud.MiniHudWidget;
 import ui.minihud.WidgetBuildContext;
-import ui.model.TelemetrySource;
 import ui.overlay.MinimalHUDContext;
-import ui.overlay.model.HUDData;
-import ui.util.FastNumberFormatter;
-import ui.util.ReflectBinder;
+import ui.util.GraphicsUtil;
 
-/**
- * 原子条/量表组件：一个实例只画一根条（或一根条及其刻度标注）。
- * 数据来源：襟翼角、速度比、油门、AoA、机动、任意配置字段。
- */
-public final class BarWidget extends AbstractHUDComponent implements HUDComponent {
+/** 一根条及其刻度: 襟翼角、速度比、油门、攻角余量、机动潜力, 或任意数据字段 */
+public final class BarWidget extends HUDComponent {
+	private static final int[] FLAP_TICKS = { 20, 33, 60, 100 };
+	private static final int FLAP_MAX = 125;
+	/** 机动条画满对应的燃油占比 */
+	private static final double MANEUVER_MAX = 0.5;
+	private static final BasicStroke THICK = new BasicStroke(2);
+	private static final BasicStroke THIN = new BasicStroke(1, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
-    private static final int[] FLAP_TICKS = { 20, 33, 60, 100 };
-    private static final int FLAP_MAX = 125;
+	private final MinimalHUDContext ctx;
+	private final String source;
+	private final int width;
+	private final int height;
+	private final boolean preview;
 
-    private final String id;
-    private final MinimalHUDContext ctx;
-    private final String source;
-    private final int width;
-    private final int height;
-    private final int barWidth;
-    private final int leftExtent;
-    private final String orientation;
-    private final String field;
-    private final double min;
-    private final double max;
-    private final DoubleSupplier valueSupplier;
-    private final Font tickFont;
-    private final int mainAscent;
-    private final LinearGauge throttleDelegate;
-    private final BasicStroke thickTick = new BasicStroke(2);
-    private final BasicStroke thinStroke = new BasicStroke(1, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-    private final char[] speedValueBuf = new char[8];
+	private final double aoaWarnRatio;
+	private final int mainAscent;
+	private final Font tickFont;
+	private LinearGauge throttle;
 
-    private double flapCurrent;
-    private double flapMaxSafe = 100;
-    private double speedRatio;
-    private double stallRatio;
-    private double unitMachRatio;
-    private double aileronLockRatio;
-    private double rudderLockRatio;
-    private double aoaRatio;
-    private double maneuverIndex;
-    private int throttleValue;
-    private Color throttleColor = Application.colorNum;
-    private double fieldValue;
+	private VarRef field;
+	private final boolean fieldVertical;
+	private final double min;
+	private final double max;
 
-    private Color aoaColor = Application.colorNum;
+	/** 条的主数值: 襟翼角、速度比、余量比例或字段值 */
+	private double value;
+	private double flapsLimit = 100;
+	private double stallRatio;
+	private double unitMachRatio;
+	private double aileronLockRatio;
+	private double rudderLockRatio;
+	private Color aoaColor = Application.colorNum;
 
-    public BarWidget(WidgetBuildContext c) {
-        this.id = c.widget.id;
-        this.ctx = c.ctx;
-        this.source = c.widget.get(MiniHudProps.BAR_SOURCE, MiniHudProps.BAR_FIELD);
-        this.orientation = c.widget.get(MiniHudProps.ORIENTATION, MiniHudProps.ORIENT_H);
-        this.field = c.widget.get(MiniHudProps.FIELD, "");
-        this.min = c.widget.getDouble(MiniHudProps.MIN, 0);
-        this.max = c.widget.getDouble(MiniHudProps.MAX, 1);
-        this.tickFont = ctx.drawFontSSmall;
-        this.mainAscent = METRICS.getFontMetrics(ctx.drawFont).getAscent();
-        double lengthUnits = c.widget.getDouble(MiniHudProps.LENGTH_UNITS, defaultLength(source));
-        int length = Math.max(4, (int) Math.round(lengthUnits * ctx.hudFontSize));
+	public BarWidget(WidgetBuildContext c) {
+		MiniHudWidget w = c.widget;
+		ctx = c.ctx;
+		source = w.get(BAR_SOURCE, BAR_FIELD);
+		preview = c.preview;
+		aoaWarnRatio = c.settings.getAoABarWarningRatio();
+		mainAscent = GraphicsUtil.metrics(ctx.drawFont).getAscent();
+		tickFont = ctx.drawFontSSmall;
+		fieldVertical = ORIENT_V.equals(w.get(ORIENTATION, ORIENT_H));
+		min = w.getDouble(MIN, 0);
+		max = w.getDouble(MAX, 1);
 
-        switch (source) {
-            case MiniHudProps.BAR_FLAP_ANGLE:
-                this.width = length;
-                this.height = ctx.lineWidth + 2;
-                this.barWidth = ctx.lineWidth + 2;
-                this.leftExtent = 0;
-                this.throttleDelegate = null;
-                this.valueSupplier = null;
-                break;
-            case MiniHudProps.BAR_AOA:
-                this.width = length;
-                this.height = ctx.lineWidth + 3;
-                this.barWidth = ctx.lineWidth + 3;
-                this.leftExtent = 0;
-                this.throttleDelegate = null;
-                this.valueSupplier = null;
-                break;
-            case MiniHudProps.BAR_MANEUVER:
-                this.width = length;
-                this.height = ctx.hudFontSize;
-                this.barWidth = 0;
-                this.leftExtent = 0;
-                this.throttleDelegate = null;
-                this.valueSupplier = null;
-                break;
-            case MiniHudProps.BAR_SPEED_RATIO:
-                // 与旧版一致：节点框只包含竖条，左侧读数画在框外、由窗口 padding 兜住
-                this.leftExtent = ctx.hudFontSize;
-                this.barWidth = Math.max(6, (int) (ctx.hudFontSize * 0.25));
-                this.width = barWidth;
-                this.height = length;
-                this.throttleDelegate = null;
-                this.valueSupplier = null;
-                break;
-            case MiniHudProps.BAR_THROTTLE:
-                this.throttleDelegate = new LinearGauge("ThrottleBar", 110, true, false);
-                this.throttleDelegate.setStyleContext(length, ctx.barWidth, ctx.drawFontSSmall, ctx.drawFontSSmall);
-                this.leftExtent = ctx.drawFontSSmall.getSize();
-                this.barWidth = ctx.barWidth;
-                this.width = Math.max(1, throttleDelegate.getPreferredSize().width);
-                this.height = length;
-                this.valueSupplier = null;
-                break;
-            case MiniHudProps.BAR_FIELD:
-            default:
-                this.width = length;
-                this.height = Math.max(3, (int) Math.round(
-                        c.widget.getDouble(MiniHudProps.THICKNESS_UNITS, 0.25) * ctx.hudFontSize));
-                this.barWidth = height;
-                this.leftExtent = 0;
-                this.throttleDelegate = null;
-                this.valueSupplier = c.source != null && !field.isEmpty()
-                        ? ReflectBinder.resolveDouble(c.source, field)
-                        : null;
-                break;
-        }
-    }
+		int length = Math.max(4, (int) Math.round(w.getDouble(LENGTH_UNITS, defaultLength(source)) * ctx.hudFontSize));
+		switch (source) {
+		case BAR_FLAP_ANGLE:
+			width = length;
+			height = ctx.lineWidth + 2;
+			break;
+		case BAR_AOA:
+			width = length;
+			height = ctx.lineWidth + 3;
+			break;
+		case BAR_MANEUVER:
+			width = length;
+			height = ctx.hudFontSize;
+			break;
+		case BAR_SPEED_RATIO:
+			width = Math.max(6, (int) (ctx.hudFontSize * 0.25));
+			height = length;
+			break;
+		case BAR_THROTTLE:
+			throttle = new LinearGauge("", 110, true);
+			width = tickFont.getSize() * 2 + ctx.barWidth;
+			height = length;
+			break;
+		default:
+			width = length;
+			height = Math.max(3, (int) Math.round(w.getDouble(THICKNESS_UNITS, 0.25) * ctx.hudFontSize));
+			field = parse(w.get(FIELD, ""));
+			break;
+		}
+	}
 
-    private static double defaultLength(String source) {
-        switch (source) {
-            case MiniHudProps.BAR_FLAP_ANGLE:
-                return 6.0;
-            case MiniHudProps.BAR_SPEED_RATIO:
-                return 5.5;
-            case MiniHudProps.BAR_THROTTLE:
-                return 4.8;
-            case MiniHudProps.BAR_AOA:
-                return 4.8332;
-            case MiniHudProps.BAR_MANEUVER:
-                return 5.5;
-            default:
-                return 4.0;
-        }
-    }
+	private static VarRef parse(String name) {
+		if (name.isEmpty())
+			return null;
+		try {
+			return VarRef.parse(name);
+		} catch (IllegalArgumentException e) {
+			Logger.error("MiniHUD", e.getMessage());
+			return null;
+		}
+	}
 
-    @Override
-    public String getId() {
-        return id;
-    }
+	private static double defaultLength(String source) {
+		switch (source) {
+		case BAR_FLAP_ANGLE:
+			return 6.0;
+		case BAR_SPEED_RATIO:
+		case BAR_MANEUVER:
+			return 5.5;
+		case BAR_THROTTLE:
+			return 4.8;
+		case BAR_AOA:
+			return 4.8332;
+		default:
+			return 4.0;
+		}
+	}
 
-    @Override
-    public Dimension getPreferredSize() {
-        return new Dimension(width, height);
-    }
+	@Override
+	public Dimension getPreferredSize() {
+		return new Dimension(width, height);
+	}
 
-    /** 速度条左侧读数画在节点框外，命中区向左扩，便于点选。 */
-    public int getHitPadLeft() {
-        return MiniHudProps.BAR_SPEED_RATIO.equals(source) ? leftExtent : 0;
-    }
+	/** 速度条的读数画在组件左侧之外, 点选和窗口留边都要算上这一截 */
+	public int getHitPadLeft() {
+		return BAR_SPEED_RATIO.equals(source) ? ctx.hudFontSize : 0;
+	}
 
-    /** 配置字段条每帧更新。 */
-    public void updateData(TelemetrySource source) {
-        if (valueSupplier == null || source == null)
-            return;
-        double v = valueSupplier.getAsDouble();
-        // 8111 退化帧哨兵值：条按 0 处理，避免画到满格/越界
-        fieldValue = (Double.isNaN(v) || Double.isInfinite(v) || v == -65535) ? min : v;
-    }
+	@Override
+	public void onFrame(Frame f) {
+		switch (source) {
+		case BAR_FLAP_ANGLE:
+			value = f.get(Var.FLAPS, 0);
+			flapsLimit = f.get(Var.FLAPS_LIMIT, FLAP_MAX);
+			break;
+		case BAR_SPEED_RATIO:
+			value = f.get(Var.SPEED_RATIO, 0);
+			stallRatio = f.get(Var.STALL_RATIO, 0);
+			unitMachRatio = f.get(Var.UNIT_MACH_RATIO, 0);
+			aileronLockRatio = f.get(Var.AILERON_LOCK_RATIO, 0);
+			rudderLockRatio = f.get(Var.RUDDER_LOCK_RATIO, 0);
+			break;
+		case BAR_THROTTLE:
+			int percent = (int) f.get(Var.THROTTLE, 0);
+			throttle.update(percent, String.format("%3s", f.has(Var.THROTTLE) ? String.valueOf(percent) : "-"));
+			throttle.setColor(preview ? Application.colorNum : percent > 100 ? Color.RED : Color.WHITE);
+			break;
+		case BAR_AOA:
+			double margin = f.get(Var.AOA_MARGIN);
+			// 没有 FM 时不知道临界攻角, 退而按 30 度画当前攻角; 直升机没有失速攻角, 不画
+			value = !Double.isNaN(margin) ? margin : f.is(Var.HELICOPTER) ? 0 : f.get(Var.AOA, 0) / 30;
+			aoaColor = !preview && margin < aoaWarnRatio ? Application.colorUnit : Application.colorNum;
+			break;
+		case BAR_MANEUVER:
+			value = f.get(Var.FUEL_FRACTION, 0);
+			break;
+		default:
+			double v = field == null || preview ? Double.NaN : field.read(f);
+			value = Double.isNaN(v) ? min : v;
+			break;
+		}
+	}
 
-    @Override
-    public void onDataUpdate(HUDData data) {
-        if (data == null)
-            return;
-        switch (source) {
-            case MiniHudProps.BAR_FLAP_ANGLE:
-                flapCurrent = data.flaps;
-                flapMaxSafe = data.flapAllowAngle;
-                break;
-            case MiniHudProps.BAR_SPEED_RATIO:
-                speedRatio = data.speedBar_speedRatio;
-                stallRatio = data.speedBar_stallRatio;
-                unitMachRatio = data.speedBar_unitMachLimitRatio;
-                aileronLockRatio = data.speedBar_aileronLockRatio;
-                rudderLockRatio = data.speedBar_rudderLockRatio;
-                break;
-            case MiniHudProps.BAR_THROTTLE:
-                throttleValue = data.throttle;
-                throttleColor = data.throttleColor != null ? data.throttleColor : Application.colorNum;
-                if (throttleDelegate != null) {
-                    throttleDelegate.onDataUpdate(data);
-                }
-                break;
-            case MiniHudProps.BAR_AOA:
-                aoaRatio = data.aoaRatio;
-                aoaColor = data.aoaBarColor != null ? data.aoaBarColor : Application.colorNum;
-                break;
-            case MiniHudProps.BAR_MANEUVER:
-                maneuverIndex = data.maneuverIndex;
-                break;
-            default:
-                break;
-        }
-    }
+	@Override
+	public void draw(Graphics2D g, int x, int y) {
+		switch (source) {
+		case BAR_FLAP_ANGLE:
+			drawFlaps(g, x, y);
+			break;
+		case BAR_AOA:
+			drawAoa(g, x, y);
+			break;
+		case BAR_MANEUVER:
+			drawManeuver(g, x, y);
+			break;
+		case BAR_SPEED_RATIO:
+			drawSpeedRatio(g, x, y);
+			break;
+		case BAR_THROTTLE:
+			throttle.draw(g, x, y, height, ctx.barWidth, tickFont);
+			break;
+		default:
+			drawField(g, x, y);
+			break;
+		}
+	}
 
-    @Override
-    public void draw(Graphics2D g2d, int x, int y) {
-        switch (source) {
-            case MiniHudProps.BAR_FLAP_ANGLE:
-                drawFlapBar(g2d, x, y);
-                break;
-            case MiniHudProps.BAR_AOA:
-                drawAoaBar(g2d, x, y);
-                break;
-            case MiniHudProps.BAR_MANEUVER:
-                drawManeuverBar(g2d, x, y);
-                break;
-            case MiniHudProps.BAR_SPEED_RATIO:
-                drawSpeedRatioBar(g2d, x, y);
-                break;
-            case MiniHudProps.BAR_THROTTLE:
-                if (throttleDelegate != null)
-                    throttleDelegate.draw(g2d, x, y);
-                break;
-            case MiniHudProps.BAR_FIELD:
-            default:
-                drawFieldBar(g2d, x, y);
-                break;
-        }
-    }
+	/** 三段: 已放出、当前表速下还能放、不能再放 */
+	private void drawFlaps(Graphics2D g, int x, int y) {
+		int used = (int) (clamp(value / FLAP_MAX) * width);
+		int safe = (int) (clamp(flapsLimit / FLAP_MAX) * width);
+		int margin = value <= flapsLimit ? Math.max(0, safe - used) : 0;
+		int over = Math.max(0, width - used - margin);
+		g.setColor(Application.colorLabel);
+		g.setStroke(THICK);
+		for (int tick : FLAP_TICKS) {
+			int tx = x + (int) (tick * width / (double) FLAP_MAX);
+			int extend = tick == 100 ? height : height / 4;
+			g.drawLine(tx, y - extend - 2, tx, y);
+		}
+		fill(g, Application.colorShadeShape, x, y, used, height);
+		fill(g, Application.colorNum, x + used, y, margin, height);
+		fill(g, Application.colorWarning, x + used + margin, y, over, height);
+	}
 
-    private void drawFlapBar(Graphics2D g2d, int x, int y) {
-        int used = (int) (clamp01(flapCurrent / FLAP_MAX) * width);
-        int safe = (int) (clamp01(flapMaxSafe / FLAP_MAX) * width);
-        int margin;
-        int over;
-        if (flapCurrent <= flapMaxSafe) {
-            margin = Math.max(0, safe - used);
-            over = Math.max(0, width - used - margin);
-        } else {
-            margin = 0;
-            over = Math.max(0, width - used);
-        }
-        g2d.setColor(Application.colorLabel);
-        g2d.setStroke(thickTick);
-        for (int tick : FLAP_TICKS) {
-            int tx = x + (int) (tick * width / (double) FLAP_MAX);
-            int ext = tick == 100 ? height : height / 4;
-            g2d.drawLine(tx, y - ext - 2, tx, y);
-        }
-        if (used > 0) {
-            g2d.setColor(Application.colorShadeShape);
-            g2d.fillRect(x, y, used, height);
-        }
-        if (margin > 0) {
-            g2d.setColor(Application.colorNum);
-            g2d.fillRect(x + used, y, margin, height);
-        }
-        if (over > 0) {
-            g2d.setColor(Application.colorWarning);
-            g2d.fillRect(x + used + margin, y, over, height);
-        }
-    }
+	private void drawAoa(Graphics2D g, int x, int y) {
+		int len = (int) (clamp(value) * width);
+		if (len <= 0)
+			return;
+		int bx = x + width - len;
+		g.setStroke(THIN);
+		g.setColor(Application.colorShadeShape);
+		g.drawRect(bx, y, len - 1, height - 1);
+		fill(g, aoaColor, bx + 1, y + 1, len - 2, height - 2);
+	}
 
-    private void drawAoaBar(Graphics2D g2d, int x, int y) {
-        int len = (int) (clamp01(aoaRatio) * width);
-        if (len <= 0)
-            return;
-        int bx = x + width - len;
-        g2d.setStroke(thinStroke);
-        g2d.setColor(Application.colorShadeShape);
-        g2d.drawRect(bx, y, len - 1, height - 1);
-        g2d.setColor(aoaColor);
-        g2d.fillRect(bx + 1, y + 1, Math.max(0, len - 2), Math.max(0, height - 2));
-    }
+	/** 从右往左画, 每过一档多亮一条刻度 */
+	private void drawManeuver(Graphics2D g, int x, int y) {
+		int right = x + width;
+		int top = y + mainAscent + ctx.halfLine;
+		g.setColor(Application.colorNum);
+		for (int step = 1; step <= 5; step++) {
+			if (step > 1 && value < (step - 1) / 10.0)
+				break;
+			int tx = right - (int) Math.round(step / 10.0 / MANEUVER_MAX * width);
+			g.drawLine(tx, top + ctx.lineWidth * 2, tx, top);
+		}
+		int len = (int) Math.round(clamp(value / MANEUVER_MAX) * width);
+		int ly = top + ctx.lineWidth;
+		g.setStroke(ctx.strokeThick);
+		g.setColor(Application.colorShadeShape);
+		g.drawLine(right, ly, right - len, ly);
+		g.setStroke(ctx.strokeThin);
+		g.setColor(Application.colorNum);
+		g.drawLine(right, ly, right - len, ly);
+	}
 
-    private void drawManeuverBar(Graphics2D g2d, int x, int y) {
-        int baseY = y + mainAscent;
-        int len = (int) Math.round(clamp01(maneuverIndex / 0.5) * width);
-        drawTick(g2d, x, baseY, (int) Math.round(0.1 / 0.5 * width));
-        if (maneuverIndex >= 0.1)
-            drawTick(g2d, x, baseY, (int) Math.round(0.2 / 0.5 * width));
-        if (maneuverIndex >= 0.2)
-            drawTick(g2d, x, baseY, (int) Math.round(0.3 / 0.5 * width));
-        if (maneuverIndex >= 0.3)
-            drawTick(g2d, x, baseY, (int) Math.round(0.4 / 0.5 * width));
-        if (maneuverIndex >= 0.4)
-            drawTick(g2d, x, baseY, width);
-        int nx = x + width;
-        int ny = baseY + ctx.halfLine + ctx.lineWidth;
-        g2d.setStroke(ctx.strokeThick);
-        g2d.setColor(Application.colorShadeShape);
-        g2d.drawLine(nx, ny, nx - len, ny);
-        g2d.setStroke(ctx.strokeThin);
-        g2d.setColor(Application.colorNum);
-        g2d.drawLine(nx, ny, nx - len, ny);
-    }
+	private void drawSpeedRatio(Graphics2D g, int x, int y) {
+		int bottom = y + height;
+		g.setStroke(THICK);
+		g.setColor(Application.colorNum);
+		// 左右两侧的短线: 副翼、方向舵开始锁舵的位置
+		if (aileronLockRatio > 0 && aileronLockRatio < 1) {
+			int ly = bottom - pixels(aileronLockRatio);
+			g.drawLine(x - 4, ly, x + width / 2, ly);
+		}
+		if (rudderLockRatio > 0 && rudderLockRatio < 1) {
+			int ly = bottom - pixels(rudderLockRatio);
+			g.drawLine(x + width / 2, ly, x + width + 4, ly);
+		}
+		g.fillRect(x, y, width, height);
+		int filled = pixels(clamp(value));
+		fill(g, Application.colorShadeShape, x, bottom - filled, width, filled);
 
-    private void drawTick(Graphics2D g2d, int x, int baseY, int len) {
-        g2d.setColor(Application.colorNum);
-        g2d.drawLine(x + width - len, baseY + ctx.halfLine + ctx.lineWidth * 2,
-                x + width - len, baseY + ctx.halfLine);
-    }
+		int markY = bottom - filled;
+		int textRight = x - 6;
+		g.setStroke(THICK);
+		g.setColor(Application.colorNum);
+		g.drawLine(textRight - g.getFontMetrics(tickFont).stringWidth("888"), markY, x + width - 1, markY);
+		String percent = String.valueOf(Math.round(value * 100));
+		int textX = textRight - g.getFontMetrics(tickFont).stringWidth(percent);
+		g.setFont(tickFont);
+		g.setColor(Application.colorShadeShape);
+		g.drawString(percent, textX + 1, markY - 2);
+		g.setColor(Application.colorNum);
+		g.drawString(percent, textX, markY - 3);
 
-    private void drawSpeedRatioBar(Graphics2D g2d, int x, int y) {
-        int barX = x;
-        int barH = height;
-        int barW = barWidth;
-        if (barW <= 0)
-            barW = 1;
-        g2d.setStroke(thickTick);
-        if (aileronLockRatio > 0 && aileronLockRatio < 1.0) {
-            int lockY = y + barH - Math.round((float) (barH * aileronLockRatio));
-            g2d.setColor(Application.colorNum);
-            g2d.drawLine(barX - 4, lockY, barX + barW / 2, lockY);
-        }
-        if (rudderLockRatio > 0 && rudderLockRatio < 1.0) {
-            int lockY = y + barH - Math.round((float) (barH * rudderLockRatio));
-            g2d.setColor(Application.colorNum);
-            g2d.drawLine(barX + barW / 2, lockY, barX + barW + 4, lockY);
-        }
-        g2d.setColor(Application.colorNum);
-        g2d.fillRect(barX, y, barW, barH);
-        int greenH = Math.round((float) (barH * clamp01(speedRatio)));
-        if (greenH > 0) {
-            g2d.setColor(Application.colorShadeShape);
-            g2d.fillRect(barX, y + barH - greenH, barW, greenH);
-        }
-        int tickY = y + barH - Math.round((float) (barH * clamp01(speedRatio)));
-        int templateWidth = g2d.getFontMetrics(tickFont).stringWidth("888");
-        int tickExtend = 4;
-        int labelSpacing = 2;
-        int tickStartX = barX - tickExtend - labelSpacing - templateWidth;
-        g2d.setStroke(thickTick);
-        g2d.setColor(Application.colorNum);
-        g2d.drawLine(tickStartX, tickY, tickStartX + templateWidth + labelSpacing + tickExtend + barW - 1, tickY);
-        int displayValue = (int) Math.round(speedRatio * 100);
-        int valueLen = FastNumberFormatter.format(displayValue, speedValueBuf, 0);
-        int actualTextWidth = g2d.getFontMetrics(tickFont).charsWidth(speedValueBuf, 0, valueLen);
-        int textX = barX - tickExtend - labelSpacing - actualTextWidth;
-        int textY = tickY - 3;
-        g2d.setFont(tickFont);
-        g2d.setColor(Application.colorShadeShape);
-        g2d.drawChars(speedValueBuf, 0, valueLen, textX + 1, textY + 1);
-        g2d.setColor(Application.colorNum);
-        g2d.drawChars(speedValueBuf, 0, valueLen, textX, textY);
-        int stallH = Math.round((float) (barH * clamp01(stallRatio)));
-        if (stallH > 0) {
-            g2d.setColor(Application.colorWarning);
-            int stallW = Math.max(2, barW / 2);
-            g2d.fillRect(barX + barW - stallW, y + barH - stallH, stallW, stallH);
-        }
-        if (unitMachRatio > 0 && unitMachRatio < 1.0) {
-            int machY = y + barH - Math.round((float) (barH * unitMachRatio));
-            g2d.setStroke(thickTick);
-            g2d.setColor(Application.colorWarning);
-            g2d.drawLine(barX, machY, barX + barW, machY);
-        }
-    }
+		int stall = pixels(clamp(stallRatio));
+		int stallWidth = Math.max(2, width / 2);
+		fill(g, Application.colorWarning, x + width - stallWidth, bottom - stall, stallWidth, stall);
+		if (unitMachRatio > 0 && unitMachRatio < 1) {
+			int ly = bottom - pixels(unitMachRatio);
+			g.setColor(Application.colorWarning);
+			g.drawLine(x, ly, x + width, ly);
+		}
+	}
 
-    private void drawFieldBar(Graphics2D g2d, int x, int y) {
-        double range = max - min;
-        double ratio = range > 0 ? (fieldValue - min) / range : 0;
-        ratio = clamp01(ratio);
-        if (MiniHudProps.ORIENT_V.equals(orientation)) {
-            int fill = (int) Math.round(height * ratio);
-            g2d.setColor(Application.colorShadeShape);
-            g2d.drawRect(x, y, Math.max(1, width - 1), Math.max(1, height - 1));
-            if (fill > 0) {
-                g2d.setColor(Application.colorNum);
-                g2d.fillRect(x + 1, y + height - fill, Math.max(1, width - 2), fill);
-            }
-        } else {
-            int fill = (int) Math.round(width * ratio);
-            g2d.setColor(Application.colorShadeShape);
-            g2d.drawRect(x, y, Math.max(1, width - 1), Math.max(1, height - 1));
-            if (fill > 0) {
-                g2d.setColor(Application.colorNum);
-                g2d.fillRect(x + 1, y + 1, fill, Math.max(1, height - 2));
-            }
-        }
-    }
+	private int pixels(double ratio) {
+		return Math.round((float) (height * ratio));
+	}
 
-    private static double clamp01(double v) {
-        if (v < 0)
-            return 0;
-        if (v > 1)
-            return 1;
-        return v;
-    }
+	private void drawField(Graphics2D g, int x, int y) {
+		double ratio = max > min ? clamp((value - min) / (max - min)) : 0;
+		g.setColor(Application.colorShadeShape);
+		g.drawRect(x, y, Math.max(1, width - 1), Math.max(1, height - 1));
+		if (fieldVertical) {
+			int filled = (int) Math.round(height * ratio);
+			fill(g, Application.colorNum, x + 1, y + height - filled, Math.max(1, width - 2), filled);
+		} else {
+			fill(g, Application.colorNum, x + 1, y + 1, (int) Math.round(width * ratio), Math.max(1, height - 2));
+		}
+	}
 
-    private static final java.awt.image.BufferedImage METRICS_IMG = new java.awt.image.BufferedImage(1, 1,
-            java.awt.image.BufferedImage.TYPE_INT_ARGB);
-    private static final Graphics2D METRICS = METRICS_IMG.createGraphics();
+	private static void fill(Graphics2D g, Color color, int x, int y, int w, int h) {
+		if (w <= 0 || h <= 0)
+			return;
+		g.setColor(color);
+		g.fillRect(x, y, w, h);
+	}
+
+	private static double clamp(double v) {
+		return Math.max(0, Math.min(1, v));
+	}
 }

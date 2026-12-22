@@ -1,276 +1,124 @@
 package ui.base;
 
+import java.awt.Font;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.event.MouseMotionAdapter;
 
 import com.alee.laf.rootpane.WebFrame;
+
+import prog.AlwaysOnTopCoordinator;
 import prog.Application;
 import prog.config.ConfigProvider;
+import prog.config.OverlaySettings;
+import prog.fm.FMHandle;
+import prog.frame.Frame;
+import prog.util.Logger;
+import ui.WebLafSettings;
 
 /**
- * Base class for draggable overlay windows.
- * Provides common functionality for window dragging, position saving, and
- * preview mode.
- *
- * Subclasses can be either:
- * - Polling-based: Override run(), updateData(), drawTick()
- * - Event-driven: Implement FlightDataListener and subscribe to FlightDataBus
+ * overlay 窗口的公共部分: 透明、置顶、不抢焦点, 预览时可拖动。
+ * 只在 EDT 上使用。何时打开、何时可见由 {@link prog.OverlayManager} 决定, 子类不要自己 setVisible。
  */
-public abstract class DraggableOverlay extends WebFrame implements Runnable {
-    private static final long serialVersionUID = 1L;
+public abstract class DraggableOverlay extends WebFrame {
+	private static final long serialVersionUID = 1L;
+	private static final int EDGE_WIDTH = 10;
+	/** 100% 缩放、用户没调字号时的数字字号 */
+	private static final int BASE_FONT_SIZE = 24;
 
-    // Thread control
-    public volatile boolean doit = true;
+	protected ConfigProvider config;
+	protected OverlaySettings settings;
+	/** 设置界面里的预览: 没有游戏数据, 只显示演示值 */
+	protected boolean preview;
 
-    public DraggableOverlay() {
-        super();
-        prog.util.Logger.info("Overlay",
-                "Created instance: " + this.getClass().getSimpleName() + "@" + Integer.toHexString(hashCode()));
-    }
+	protected DraggableOverlay(String title) {
+		super();
+		setTitle(title);
+	}
 
-    @Override
-    public void dispose() {
-        prog.util.Logger.info("Overlay",
-                "Disposing instance: " + this.getClass().getSimpleName() + "@" + Integer.toHexString(hashCode()));
-        // 必须从 AlwaysOnTopCoordinator 注销，防止 overlay 泄漏
-        // 如果 overlay 注册了 registerOverlay()，dispose 时必须调用 unregisterOverlay()
-        prog.AlwaysOnTopCoordinator.getInstance().unregisterOverlay(this);
-        super.dispose();
-    }
+	public final void open(ConfigProvider config, OverlaySettings settings, boolean preview) {
+		this.config = config;
+		this.settings = settings;
+		this.preview = preview;
+		WebLafSettings.setWindowOpaque(this);
+		setShadeWidth(0);
+		build();
+		reinitConfig();
+		if (preview)
+			enablePreview();
+	}
 
-    // Config for position saving
-    protected ConfigProvider config;
-    protected String posXKey;
-    protected String posYKey;
+	/** 搭好窗口内容, 只调一次 */
+	protected abstract void build();
 
-    // Direct section settings
-    protected prog.config.OverlaySettings overlaySettings;
+	/** 按当前配置重算字体、尺寸和位置 */
+	public abstract void reinitConfig();
 
-    public void setOverlaySettings(prog.config.OverlaySettings settings) {
-        this.overlaySettings = settings;
-    }
+	/** 游戏中每轮新数据调一次 */
+	public void onFrame(Frame f) {
+	}
 
-    public prog.config.OverlaySettings getOverlaySettings() {
-        return overlaySettings;
-    }
+	/** 预览打开或刷新后调一次, 给需要展示 FM 的面板用 */
+	public void onPreview(FMHandle fm) {
+	}
 
-    // Dragging State
-    private int isDragging;
-    private int dragStartX, dragStartY;
+	protected void enablePreview() {
+		showPreviewBackground();
+		MouseAdapter drag = new MouseAdapter() {
+			private MouseEvent start;
 
-    // Refresh timing (for polling mode)
-    protected long refreshInterval = 100;
+			@Override
+			public void mousePressed(MouseEvent e) {
+				start = e;
+			}
 
-    /**
-     * Initialize position keys for saving/loading window position.
-     */
-    protected void setPositionKeys(String xKey, String yKey) {
-        this.posXKey = xKey;
-        this.posYKey = yKey;
-    }
+			@Override
+			public void mouseDragged(MouseEvent e) {
+				if (start != null)
+					setLocation(e.getXOnScreen() - start.getX(), e.getYOnScreen() - start.getY());
+			}
 
-    /**
-     * Load saved position from config.
-     */
-    protected int[] loadPosition(int width, int height) {
-        // Priority 1: OverlaySettings (New modular config)
-        if (overlaySettings != null) {
-            int x = overlaySettings.getWindowX(width);
-            int y = overlaySettings.getWindowY(height);
-            return new int[] { x, y };
-        }
+			@Override
+			public void mouseReleased(MouseEvent e) {
+				start = null;
+				saveCurrentPosition();
+			}
+		};
+		addMouseListener(drag);
+		addMouseMotionListener(drag);
+	}
 
-        // Priority 2: ConfigProvider (Legacy fallback)
-        int x = 0;
-        int y = 0;
+	protected final void showPreviewBackground() {
+		getWebRootPaneUI().setMiddleBg(Application.previewColor);
+		getWebRootPaneUI().setTopBg(Application.previewColor);
+		setCursor(null);
+	}
 
-        if (config != null && posXKey != null && posYKey != null) {
-            String savedX = config.getConfig(posXKey);
-            String savedY = config.getConfig(posYKey);
+	public void saveCurrentPosition() {
+		settings.saveWindowPosition(getX(), getY());
+	}
 
-            if (savedX != null && !savedX.isEmpty()) {
-                try {
-                    x = Integer.parseInt(savedX);
-                } catch (NumberFormatException e) {
-                }
-            }
-            if (savedY != null && !savedY.isEmpty()) {
-                try {
-                    y = Integer.parseInt(savedY);
-                } catch (NumberFormatException e) {
-                }
-            }
-        }
+	/** 开关玻璃边框, 返回边框宽度 */
+	protected final int showEdge(String configKey) {
+		int width = settings.getBool(configKey, false) ? EDGE_WIDTH : 0;
+		setShadeWidth(width);
+		return width;
+	}
 
-        return new int[] { x, y };
-    }
+	/** 按用户字号和系统缩放算出的数字字号 */
+	protected final int scaledFontSize() {
+		return (int) Math.round((BASE_FONT_SIZE + settings.getFontSizeAdd()) * Application.dpiScale);
+	}
 
-    /**
-     * Save current window position to config.
-     */
+	/** 名称、单位用的半号字 */
+	protected static Font half(String name, int style, int fontSize) {
+		return new Font(name, style, Math.round(fontSize / 2.0f));
+	}
 
-    /**
-     * Save current window position to config.
-     */
-    public void saveCurrentPosition() {
-        int x = getLocation().x;
-        int y = getLocation().y;
-
-        // Priority 1: OverlaySettings (New modular config)
-        if (overlaySettings != null) {
-            overlaySettings.saveWindowPosition(x, y);
-            return;
-        }
-
-        // Priority 2: ConfigProvider (Legacy fallback)
-        if (config != null && posXKey != null && posYKey != null) {
-            config.setConfig(posXKey, Integer.toString(x));
-            config.setConfig(posYKey, Integer.toString(y));
-        }
-    }
-
-    /**
-     * Setup drag listeners for preview mode.
-     */
-    protected void setupDragListeners() {
-        addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                isDragging = 1;
-                dragStartX = e.getX();
-                dragStartY = e.getY();
-            }
-
-            @Override
-            public void mouseReleased(MouseEvent e) {
-                if (isDragging == 1) {
-                    isDragging = 0;
-                    saveCurrentPosition();
-                }
-            }
-        });
-
-        addMouseMotionListener(new MouseMotionAdapter() {
-            @Override
-            public void mouseDragged(MouseEvent e) {
-                if (isDragging == 1) {
-                    setLocation(e.getXOnScreen() - dragStartX, e.getYOnScreen() - dragStartY);
-                    setVisible(true);
-                    repaint();
-                }
-            }
-        });
-    }
-
-    /**
-     * Apply preview mode styling.
-     */
-    protected void applyPreviewStyle() {
-        this.getWebRootPaneUI().setMiddleBg(Application.previewColor);
-        this.getWebRootPaneUI().setTopBg(Application.previewColor);
-        this.setCursor(null);
-    }
-
-    /**
-     * Setup transparent window styling.
-     */
-    protected void setupTransparentWindow() {
-        this.getWebRootPaneUI().setMiddleBg(new java.awt.Color(0, 0, 0, 0));
-        this.getWebRootPaneUI().setTopBg(new java.awt.Color(0, 0, 0, 0));
-        this.getWebRootPaneUI().setBorderColor(new java.awt.Color(0, 0, 0, 0));
-        this.getWebRootPaneUI().setInnerBorderColor(new java.awt.Color(0, 0, 0, 0));
-        ui.WebLafSettings.setWindowOpaque(this);
-    }
-
-    /**
-     * Set the refresh interval for polling mode.
-     */
-    public void setRefreshInterval(long interval) {
-        this.refreshInterval = interval;
-    }
-
-    /**
-     * Helper to get config value with default.
-     */
-    protected String getConfigOrDefault(String key, String defaultValue) {
-        if (config == null)
-            return defaultValue;
-        String value = config.getConfig(key);
-        return (value != null && !value.isEmpty()) ? value : defaultValue;
-    }
-
-    protected int getConfigIntOrDefault(String key, int defaultValue) {
-        String value = getConfigOrDefault(key, null);
-        if (value == null)
-            return defaultValue;
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            return defaultValue;
-        }
-    }
-
-    // --- Polling Mode Hooks (Override for polling, no-op for event-driven) ---
-
-    /**
-     * Update data from source. Override for polling-based updates.
-     * Event-driven subclasses can leave this as no-op.
-     */
-    protected void updateData() {
-        // No-op by default
-    }
-
-    /**
-     * Repaint the overlay. Override for custom repaint logic.
-     * Called by UIThread for compatibility.
-     */
-    public void drawTick() {
-        // No-op by default
-    }
-
-    /**
-     * Overlay polling loop.
-     *
-     * <h3>Usage Patterns:</h3>
-     * <ul>
-     *   <li><b>Polling-based overlays</b>: Override this method or use the default
-     *       implementation. Set {@code doit = true} and the loop will periodically
-     *       call {@link #updateData()} and {@link #drawTick()}.</li>
-     *   <li><b>Event-driven overlays</b>: Set {@code doit = false} (automatically
-     *       done when implementing {@link prog.event.FlightDataListener}).
-     *       Override this method with an empty implementation.</li>
-     * </ul>
-     *
-     * <h3>Event-Driven Example:</h3>
-     * <pre>
-     * // For FlightDataListener implementations, override with empty method:
-     * {@literal @}Override
-     * public void run() {
-     *     // Event-driven - no polling needed
-     * }
-     * </pre>
-     *
-     * @see prog.event.FlightDataListener Event-driven update pattern
-     * @see prog.event.FlightDataBus Event subscription mechanism
-     */
-    @Override
-    public void run() {
-        long lastUpdate = 0;
-
-        while (doit) {
-            try {
-                Thread.sleep(Application.threadSleepTime);
-            } catch (InterruptedException e) {
-                e.printStackTrace();
-            }
-
-            long now = System.currentTimeMillis();
-            if (now - lastUpdate > refreshInterval) {
-                lastUpdate = now;
-                updateData();
-                drawTick();
-            }
-        }
-    }
+	@Override
+	public void dispose() {
+		// 不注销的话, 对话框关闭时会给已销毁的窗口恢复置顶
+		AlwaysOnTopCoordinator.getInstance().unregisterOverlay(this);
+		Logger.info("Overlay", "关闭 " + getTitle());
+		super.dispose();
+	}
 }

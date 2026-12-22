@@ -4,7 +4,7 @@ import java.util.List;
 
 /** 最近一次地图轮询的结果。地图比主数据轮询得慢, 两次之间沿用旧值。 */
 public final class MapView {
-	public MapInfo info = new MapInfo();
+	public MapInfo info = MapInfo.EMPTY;
 	/** 玩家归一化坐标 0~1, {@link #playerVisible} 为真时才可信 */
 	public final double[] loc = new double[2];
 	/** 玩家图标朝向 (dx, dy) */
@@ -32,7 +32,7 @@ public final class MapView {
 
 	/** 换图前作废旧的地图尺寸 */
 	public void expireInfo() {
-		info = new MapInfo();
+		info = MapInfo.EMPTY;
 	}
 
 	public List<Airfield> airfields() {

@@ -15,7 +15,7 @@ import prog.config.ConfigLoader;
 import prog.config.ConfigLoader.RowConfig;
 import prog.i18n.Lang;
 import prog.recording.RecordStore;
-import ui.overlay.CrosshairOverlay;
+import ui.base.DraggableOverlay;
 import ui.replica.ReplicaBuilder;
 import ui.util.DialogService;
 import ui.util.NativeFileDialog;
@@ -119,9 +119,9 @@ public class ButtonRowRenderer implements RowRenderer {
                 Application.ctr.getConfigService().getOverlaySettings("准星")
                         .saveWindowPosition(Application.screenWidth / 2.0, Application.screenHeight / 2.0);
                 // 准星可能未启用（无实例），此时只保存位置，下次显示时生效
-                Object overlay = Application.ctr.getOverlayManager().get("displayCrosshair");
-                if (overlay instanceof CrosshairOverlay)
-                    ((CrosshairOverlay) overlay).reinitConfig();
+                DraggableOverlay crosshair = Application.ctr.getOverlayManager().get("displayCrosshair");
+                if (crosshair != null)
+                    crosshair.reinitConfig();
             });
         }
 

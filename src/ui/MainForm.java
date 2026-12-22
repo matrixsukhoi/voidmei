@@ -92,7 +92,6 @@ public class MainForm extends WebFrame {
 		A.addActionListener(new ActionListener() {
 			public void actionPerformed(ActionEvent e) {
 				saveConfig();
-				tc.saveConfig();
 				System.exit(0);
 			}
 		});
@@ -152,11 +151,11 @@ public class MainForm extends WebFrame {
 
 		// Add Dynamic Tabs from Config
 		dynamicPages = new java.util.ArrayList<>();
-		if (tc.dynamicConfigs.isEmpty()) {
+		if (tc.getConfigService().getLayoutConfigs().isEmpty()) {
 			ui.layout.UIBuilder.addRightAlignedTab(tabbedPane, "Data (Empty)", new ui.layout.DynamicDataPage(this),
 					Application.defaultFontBig);
 		} else {
-			for (prog.config.ConfigLoader.GroupConfig group : tc.dynamicConfigs) {
+			for (prog.config.ConfigLoader.GroupConfig group : tc.getConfigService().getLayoutConfigs()) {
 				ui.layout.DynamicDataPage page = new ui.layout.DynamicDataPage(this, group);
 				dynamicPages.add(page);
 				ui.layout.UIBuilder.addRightAlignedTab(tabbedPane, group.title, page, Application.defaultFontBig);
@@ -219,7 +218,7 @@ public class MainForm extends WebFrame {
 	 * Uses logical screen height for proper DPI scaling support.
 	 */
 	private int calculateMinHeightForTabs() {
-		int tabCount = tc.dynamicConfigs.isEmpty() ? 1 : tc.dynamicConfigs.size();
+		int tabCount = Math.max(1, tc.getConfigService().getLayoutConfigs().size());
 		int minTabHeight = tabCount * TAB_HEIGHT + TAB_TOP_PADDING;
 		// Use logical height for DPI-aware calculation
 		int maxAllowedHeight = Application.logicalHeight - 80;
@@ -249,11 +248,6 @@ public class MainForm extends WebFrame {
 
 		// flightInfoPanel now saved to ui_layout.cfg
 		// advancedPanel now saved to ui_layout.cfg
-		// engineInfoPanel.saveConfig(tc.configService);
-		// engineControlPanel now saved to ui_layout.cfg
-		// loggingPanel now saved to ui_layout.cfg
-		// displayFmKey handled by HotkeyRowRenderer and direct config setting
-
 		// save last active tab
 		if (tabbedPane != null) {
 			prog.util.UIStateStorage.saveLastTab(tabbedPane.getSelectedIndex());
@@ -264,17 +258,8 @@ public class MainForm extends WebFrame {
 
 	public void confirm() {
 		prog.util.Logger.info("MainForm", "ACTION: User confirmed start. Initializing Game Mode...");
-		tc.endPreview();
-		moveCheckFlag = false;
 		saveConfig();
-		tc.saveConfig();
-		tc.loadFromConfig();
-
-		this.setVisible(false);
-		// P4: 冗余的 tc.State = INIT 已删——上一行 endPreview() 末尾无条件置 INIT
-		//（start() 依赖的正是这个状态，二者之间无代码改写 State）
 		tc.start();
-		// this.dispose();
 	}
 
 	@Override
@@ -333,8 +318,6 @@ public class MainForm extends WebFrame {
 
 		// setFrameOpaque();// 窗口透明
 		String ti = Application.appName + " v" + Application.version;
-		if (Application.debug)
-			ti = ti + "beta";
 		// ti=ti+" ————"+Application.appTooltips;
 		setTitle(ti);
 		this.setShowMaximizeButton(false);
@@ -373,7 +356,7 @@ public class MainForm extends WebFrame {
 		setShowResizeCorner(false);
 		setDefaultCloseOperation(3);
 		this.setShadeWidth(10);
-		// tc.Preview(); // Removed - driven by UI_READY event
+		// 预览由 UI_READY 事件启动
 		moveCheckFlag = true;
 		// event
 
@@ -422,7 +405,7 @@ public class MainForm extends WebFrame {
 			prog.util.Logger.info("MainForm", "--------------------------------------------------");
 			ui.util.Toast.show(prog.i18n.Lang.mMovePanel);
 			saveConfig();
-			tc.Preview();
+			tc.startPreview();
 			moveCheckFlag = true;
 		}
 	}
@@ -439,6 +422,6 @@ public class MainForm extends WebFrame {
 
 	public void saveDynamicConfig() {
 		// Delegate to ConfigurationService
-		tc.configService.saveLayoutConfig();
+		tc.getConfigService().saveLayoutConfig();
 	}
 }

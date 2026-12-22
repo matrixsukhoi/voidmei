@@ -8,11 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import prog.frame.Frame;
+import prog.frame.Var;
 import ui.component.HUDComponent;
 import ui.minihud.widget.BarWidget;
-import ui.minihud.widget.TextWidget;
 import ui.overlay.MinimalHUDContext;
-import ui.overlay.model.HUDData;
 
 /**
  * 一次构建的 MiniHUD 场景：自由画布文档 + 原子组件 + 绝对像素矩形。
@@ -35,9 +35,6 @@ public final class MiniHudScene {
     public final MinimalHUDContext baseCtx;
     public final List<Runtime> runtimes = new ArrayList<>();
     public final Map<String, Runtime> byId = new LinkedHashMap<>();
-    public final List<HUDComponent> components = new ArrayList<>();
-    public final List<TextWidget> textWidgets = new ArrayList<>();
-    public final List<BarWidget> barWidgets = new ArrayList<>();
 
     private final List<Runtime> ordered = new ArrayList<>();
     private int offsetX;
@@ -49,13 +46,14 @@ public final class MiniHudScene {
         this.baseCtx = baseCtx;
     }
 
-    public Runtime runtime(String id) {
-        return byId.get(id);
+    void add(MiniHudWidget widget, HUDComponent component) {
+        Runtime r = new Runtime(widget, component);
+        runtimes.add(r);
+        byId.put(widget.id, r);
     }
 
-    public HUDComponent component(String id) {
-        Runtime r = byId.get(id);
-        return r != null ? r.component : null;
+    public Runtime runtime(String id) {
+        return byId.get(id);
     }
 
     /** 解算所有组件的绝对像素矩形；位置单位 = 基准行高。 */
@@ -89,10 +87,6 @@ public final class MiniHudScene {
 
     public void setDebug(boolean debug) {
         this.debug = debug;
-    }
-
-    public boolean isDebug() {
-        return debug;
     }
 
     /** 组件在自身矩形左侧额外绘制的最大像素（速度条读数），用于窗口左 padding。 */
@@ -189,23 +183,14 @@ public final class MiniHudScene {
         return hiddenHit;
     }
 
-    /** 动态可见性：条目开关 + 无襟翼机隐藏襟翼角条。 */
-    public void updateDynamicVisibility(HUDData data) {
+    /** 喂入新数据。没有襟翼的机型同时隐藏襟翼条 */
+    public void onFrame(Frame f) {
         for (Runtime r : runtimes) {
-            boolean v = r.widget.visible;
-            if (v && MiniHudProps.TYPE_BAR.equals(r.widget.type)
-                    && MiniHudProps.BAR_FLAP_ANGLE.equals(r.widget.get(MiniHudProps.BAR_SOURCE, ""))
-                    && data != null && !data.hasFlaps)
-                v = false;
-            r.component.setVisible(v);
+            r.component.onFrame(f);
+            boolean flapBar = MiniHudProps.TYPE_BAR.equals(r.widget.type)
+                    && MiniHudProps.BAR_FLAP_ANGLE.equals(r.widget.get(MiniHudProps.BAR_SOURCE, ""));
+            r.component.setVisible(r.widget.visible && (!flapBar || f.is(Var.HAS_FLAPS)));
         }
-    }
-
-    public void updateFieldData(ui.model.TelemetrySource source) {
-        for (TextWidget w : textWidgets)
-            w.updateData(source);
-        for (BarWidget b : barWidgets)
-            b.updateData(source);
     }
 
     /** 数据更新后组件首选尺寸变化（如机场列表增减）时返回 true，由窗口重新适配。 */

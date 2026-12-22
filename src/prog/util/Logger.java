@@ -70,10 +70,16 @@ public class Logger {
      * 在 DEBUG 级别时打印完整堆栈
      */
     public static void error(String component, String message, Throwable t) {
-        log(Level.ERROR, component, message + ": " + t.getMessage());
+        log(Level.ERROR, component, message + ": " + describe(t));
         if (currentLevel.value <= Level.DEBUG.value) {
             t.printStackTrace();
         }
+    }
+
+    /** 异常类型 + 消息 + 出错位置; 空指针这类异常没有消息, 只打消息等于什么都没说 */
+    private static String describe(Throwable t) {
+        StackTraceElement[] stack = t.getStackTrace();
+        return stack.length == 0 ? t.toString() : t + " @ " + stack[0];
     }
 
     // ===== 单参数方法（使用默认组件） =====
@@ -103,7 +109,7 @@ public class Logger {
      * 在 DEBUG 级别时打印完整堆栈
      */
     public static void error(String message, Throwable t) {
-        log(Level.ERROR, DEFAULT_COMPONENT, message + ": " + t.getMessage());
+        log(Level.ERROR, DEFAULT_COMPONENT, message + ": " + describe(t));
         if (currentLevel.value <= Level.DEBUG.value) {
             t.printStackTrace();
         }

@@ -4,17 +4,13 @@ import prog.Application;
 
 import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.URL;
 import java.util.concurrent.ExecutionException;
@@ -39,8 +35,6 @@ public class HttpHelper {
 	public String strMapInfo = nstring;
 
 	private static final String nstring = "";
-
-	// ---- fmCmd (fmTesting 门控的调试路径, 极低频, 一次性写命令) ----
 
 	/**
 	 * 一轮主轮询: state (线程池并行) + indicators (当前线程)。
@@ -85,14 +79,13 @@ public class HttpHelper {
 	}
 
 	/**
-	 * 获取当前 8111 端口的实时机型信息
+	 * 问一次游戏现在是什么飞机
 	 *
 	 * @return 机型名称，如果获取失败或无效则返回 null
 	 */
 	public String getLiveAircraftType() {
 		try {
-			SocketAddress dest = new InetSocketAddress("127.0.0.1", 8111);
-			String indicatorsJson = OneShotHttp.get("/indicators", dest);
+			String indicatorsJson = OneShotHttp.get("/indicators", Application.requestDest);
 			if (indicatorsJson == null)
 				return null; // 失败前置判断, 不靠下游 NPE 兜底
 
@@ -112,34 +105,6 @@ public class HttpHelper {
 	}
 
 	// ---- 以下为低频/调试路径, 与轮询无关 ----
-
-	/** fmCmd 一次性写命令: 发完读到服务器关闭即止 (调试路径, 保持旧请求串格式) */
-	private static void sendFmCmd(String requestLine, SocketAddress dest) throws IOException {
-		// NO_PROXY: 本地 8111 永不经过系统代理 (裸 Socket 默认会查 ProxySelector, 开代理时被当 SOCKS 目标)
-		Socket socket = new Socket(java.net.Proxy.NO_PROXY);
-		try {
-			socket.connect(dest, 500);
-			BufferedWriter w = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream()));
-			w.write(requestLine);
-			w.flush();
-			socket.getInputStream().read(); // 读至服务器关闭 (调试服务器答完即关)
-		} finally {
-			ExceptionHelper.closeQuietly(socket);
-		}
-	}
-
-	public void fmCmdSetAlt(int alt, SocketAddress dest) throws IOException {
-		String req = "GET /editor/fm_commands?cmd=setAlt&value=" + alt + " HTTP/1.1\n" + "Host: " + "127.0.0.1"
-				+ "\n" + "Cache-Control:no-cache\n" + Application.httpHeader + "\n";
-		sendFmCmd(req, dest);
-	}
-
-	public void fmCmdSetSpd(double spd, SocketAddress dest) throws IOException {
-		String req = "GET /editor/fm_commands?cmd=setVelocity&value=" + String.format("%.0f", spd)
-				+ " HTTP/1.1\n" + "Host: " + "127.0.0.1" + "\n" + "Cache-Control:no-cache\n"
-				+ Application.httpHeader + "\n";
-		sendFmCmd(req, dest);
-	}
 
 	/** 更新检查等外部 URL (低频, 走 HttpURLConnection) */
 	public String sendGetURL(String url) throws Exception {
