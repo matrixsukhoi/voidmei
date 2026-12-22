@@ -16,6 +16,7 @@ import parser.MapInfo;
 import parser.MapObj;
 import parser.State;
 import prog.util.StringHelper;
+import prog.frame.Frame;
 import prog.util.CalcHelper;
 import prog.util.Clock;
 import prog.util.PistonPowerModel;
@@ -142,6 +143,9 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 	private final ServiceHost host;
 	private final Clock clock;
+	private final parser.MapView map = new parser.MapView();
+	private Session session;
+	private volatile Frame frame = new Frame.Builder().build();
 
 	/** 游戏窗口焦点监控器，用于实现失焦时隐藏overlay */
 	private final FocusMonitor focusMonitor = new FocusMonitor();
@@ -1624,6 +1628,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		httpClient = source;
 
 		freq = host.pollIntervalMs();
+		session = new Session(freq);
 		clearvaria();
 		mapinfo = new MapInfo();
 		ratio = freq / 1000.0f;
@@ -1788,6 +1793,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	public void tick() {
 		currentTimeMs = clock.millis();
 		long diffTime = currentTimeMs - lastMainLoopTimeMs;
+		boolean polled = false;
 		if (diffTime >= freq) {
 
 			// 尝试GET数据
@@ -1805,6 +1811,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 			// 焦点监控（内部有200ms节流）
 			focusMonitor.tick();
+			polled = true;
 		}
 		long diffTime1 = currentTimeMs - lastMapPollTimeMs;
 		if (diffTime1 >= 10 * freq) {
@@ -1843,8 +1850,18 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				airfields = Collections.emptyList();
 				resupplyDetector.reset();
 			}
+			map.info.update(httpClient.strMapInfo);
+			map.update(httpClient.strMapObj);
 		}
+		if (polled) {
+			boolean connected = !httpClient.strState.isEmpty() && !httpClient.strIndic.isEmpty();
+			frame = session.advance(connected, sState, sIndic, map, currentTimeMs, actualIntervalMs);
+		}
+	}
 
+	/** 最近一轮的完整结果，永不为 null */
+	public Frame frame() {
+		return frame;
 	}
 
 	/**

@@ -651,7 +651,7 @@ public class MapObj {
 	}
 
 	/** 机场中心的地图网格，与玩家 mapGrid 使用同一套换算。 */
-	private static String mapGrid(double x, double y, MapInfo info) {
+	static String mapGrid(double x, double y, MapInfo info) {
 		if (info == null || !(info.mapStage > 0))
 			return "";
 		char mapX = (char) ('A' + (y * info.mapStage) + info.inGameOffset);
