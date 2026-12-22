@@ -251,8 +251,6 @@ public class Blkx {
 		public double OilLimit;
 		public double WorkTime;
 		public double RecoverTime;
-		public double curWaterWorkTimeMili;
-		public double curOilWorkTimeMili;
 	}
 
 	public engineLoad[] engLoad;
@@ -497,9 +495,6 @@ public class Blkx {
 		eL[loadIndex].WorkTime = getdouble(c + ".WorkTime");
 		// if(eL[loadIndex].WorkTime == 0)
 		eL[loadIndex].RecoverTime = getdouble(c + ".RecoverTime");
-		// eL[loadIndex].curWorkTimeMili = eL[loadIndex].WorkTime * 1000;
-		eL[loadIndex].curWaterWorkTimeMili = eL[loadIndex].WorkTime * 1000;
-		eL[loadIndex].curOilWorkTimeMili = eL[loadIndex].WorkTime * 1000;
 		return Boolean.TRUE;
 	}
 

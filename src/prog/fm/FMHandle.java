@@ -3,19 +3,8 @@ package prog.fm;
 import prog.util.PistonPowerModel;
 
 /**
- * 不可变的 FM 句柄 —— "当前飞机的 FM 加载结果"的单一真相（P2 重构，取代 Controller 上
- * 分散的 Blkx/loadedFMName/identifiedFMName/failedFMName 四个手动同步的变量）。
- *
- * <p>一个句柄完整描述一次加载的结果：机型名、状态、解析好的 {@link parser.Blkx}、
- * 以及由 FM 派生的功率/推力缓存。换机 = 换一个新句柄实例，旧句柄保持不可变，
- * 不存在"半新半旧"的中间态。
- *
- * <p><b>共享会话状态说明</b>：{@code blkx.engLoad} 是 Service 线程在飞行过程中就地改写的
- * 共享会话状态（水温/油温计时等）。本类刻意<b>不拷贝</b>这层状态——因为换机必然产生
- * 新的 FMHandle → 新的 Blkx 实例，"换机 = 新实例"的语义天然保证会话状态不会串机，
- * 无需额外防御。
- *
- * <p>构造只经静态工厂，字段全 final，线程安全（volatile 发布由 {@link FMManager} 负责）。
+ * 一次 FM 识别的不可变结果：机型名、状态、解析好的 {@link parser.Blkx} 与由它派生的功率/推力。
+ * 换机就是换一个新句柄，不存在半新半旧的中间态。
  */
 public final class FMHandle {
 
@@ -73,9 +62,7 @@ public final class FMHandle {
 	}
 
 	/**
-	 * 是否持有可用的 FM 数据。
-	 * 注意不要直接判 {@code status == READY} 以外的字段——blkx 为 null 的句柄
-	 * （UNRESOLVED/LOADING/MISSING/CORRUPT）对调用方一律视为"无 FM"。
+	 * 是否持有可用的 FM 数据；其余状态对调用方一律视为"无 FM"。
 	 */
 	public boolean hasFM() {
 		return status == FMStatus.READY && blkx != null;
@@ -83,8 +70,7 @@ public final class FMHandle {
 
 	/**
 	 * 是否属于"缺失类"状态（MISSING 或 CORRUPT）。
-	 * 这类结果会进 {@link FMManager} 的负缓存，是 issue #55 死循环的根治点；
-	 * Controller 也以本方法为闸门弹缺失 toast。
+	 * 这类机型 {@link FMManager} 不再重试，Controller 据此弹缺失提示。
 	 * 注意 NOT_AIRCRAFT 刻意不在其中——坦克/军舰不是数据缺失，不该被当飞机提示。
 	 */
 	public boolean isMissingLike() {

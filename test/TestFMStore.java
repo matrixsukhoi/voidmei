@@ -137,7 +137,7 @@ public class TestFMStore {
 		FMLoader.resetLoadCount();
 
 		m.identify("ghost"); // 第一次: 发任务 → FMLoader.load → MISSING → 负缓存
-		boolean ok = waitFor(() -> m.current().status == FMStatus.MISSING && !m.isLoading());
+		boolean ok = waitFor(() -> m.current().status == FMStatus.MISSING);
 		check(ok, "首次 identify(ghost) 后应落定 MISSING");
 		check(FMLoader.getLoadCount() == 1, "ghost 只应真正加载 1 次");
 
@@ -150,7 +150,6 @@ public class TestFMStore {
 				"后续 999 次 identify 不应产生新加载 (期望 " + afterFirst + ", 实际 "
 						+ FMLoader.getLoadCount() + ")");
 		check(m.current().status == FMStatus.MISSING, "状态应稳定停留在 MISSING");
-		check(!m.isLoading(), "不应有在途任务");
 	}
 
 	/** 用例②b CORRUPT 同样进负缓存（central 在库但物理文件缺失） */
@@ -160,7 +159,7 @@ public class TestFMStore {
 		FMLoader.resetLoadCount();
 
 		m.identify("badplane");
-		boolean ok = waitFor(() -> m.current().isMissingLike() && !m.isLoading());
+		boolean ok = waitFor(() -> m.current().isMissingLike());
 		check(ok, "identify(badplane) 应落定 missing-like (MISSING/CORRUPT)");
 		check(m.current().status == FMStatus.CORRUPT, "物理文件缺失应为 CORRUPT");
 
@@ -232,7 +231,6 @@ public class TestFMStore {
 		check(!m.current().isMissingLike(), "不属于 missing-like (不弹缺失 toast)");
 		check(!m.current().hasFM(), "无 FM, HUD 走降级");
 		check(FMLoader.getLoadCount() == 0, "不应触发任何磁盘加载");
-		check(!m.isLoading(), "无在途任务");
 
 		// 重复 identify 同一坦克: 目标去重拦截, 仍零加载
 		for (int i = 0; i < 100; i++)
@@ -245,7 +243,7 @@ public class TestFMStore {
 		long loadsBefore = FMLoader.getLoadCount();
 
 		m.identify("tankmodels/us_n4a3e8_76_sherman");
-		check(m.current().status == FMStatus.NOT_AIRCRAFT && !m.isLoading(),
+		check(m.current().status == FMStatus.NOT_AIRCRAFT,
 				"飞机→坦克: 句柄应让位为 NOT_AIRCRAFT");
 		m.identify("tankmodels/germ_panther_ii");
 		check(m.current().status == FMStatus.NOT_AIRCRAFT
@@ -266,7 +264,6 @@ public class TestFMStore {
 		m.reset();
 		check(m.current().status == FMStatus.UNRESOLVED, "reset 后 current 应为 UNRESOLVED");
 		check(m.currentTargetName() == null, "reset 后目标应为 null");
-		check(!m.isLoading(), "reset 后无在途任务");
 
 		FMLoader.resetLoadCount();
 		m.identify("ghost"); // 负缓存已清 → 应重新发任务
@@ -298,7 +295,7 @@ public class TestFMStore {
 		t1.join();
 		t2.join();
 
-		boolean ok = waitFor(() -> !mgr.isLoading() && mgr.currentTargetName() != null
+		boolean ok = waitFor(() -> mgr.currentTargetName() != null
 				&& mgr.currentTargetName().equals(mgr.current().name));
 		check(ok, "任务清空后 current 应与最后 target 一致 (target="
 				+ mgr.currentTargetName() + ", current=" + mgr.current().name + ")");

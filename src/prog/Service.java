@@ -7,7 +7,7 @@ import prog.util.HttpHelper;
 import prog.util.ExceptionHelper;
 
 import parser.Airfield;
-import parser.Blkx.engineLoad;
+import prog.calc.HeatBudget;
 import parser.PlayerResupplyDetector;
 import prog.fm.FMHandle;
 import prog.fm.FMManager;
@@ -32,11 +32,9 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	public CalcHelper.SimpleMovingAverage diffSpeedSMA;
 	public CalcHelper.SimpleMovingAverage sepSMA;
 	public CalcHelper.SimpleMovingAverage turnrdsSMA;
-	public CalcHelper.SimpleMovingAverage sumSpeedSMA;
 	public CalcHelper.SimpleMovingAverage calcSpeedSMA;
 	public CalcHelper.SimpleMovingAverage fuelTimeSMA;
 
-	public CalcHelper.SimpleMovingAverage energyDiffSMA;
 	// public static URL urlstate;
 	// public static URL urlindicators;
 	public double loc[];
@@ -197,18 +195,16 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	public String aclrt;
 	public String relEnergy;
 	public int curLoad;
+	private final HeatBudget heat = new HeatBudget();
 	public double curLoadMinWorkTime;
 	public String efficiency[];
 	long testCheckMili;
 
-	public long loadWorkTimeMili[];
 
 	public double ratio;
 	public double ratio_1;
 	// iIndic
 	public String rpm;
-	private int curWLoad;
-	private int curOLoad;
 	private double nVy;
 	public String sHorizontalLoad;
 	public String sEngWorkTime;
@@ -225,7 +221,6 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	public double An;
 	public int iEngType;
 	public double nitrokg;
-	public double nitroConsump;
 	public int nitroEngNr;
 	public long sWepTimeVal; // Remaining WEP time in seconds
 
@@ -473,7 +468,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 
 		sAcc = String.format("%.1f", acceleration);
 		compressorstage = String.format("%d", sState.compressorstage);
-		if (curLoadMinWorkTime == 99999 * 1000)
+		if (curLoadMinWorkTime == HeatBudget.UNLIMITED_MS)
 			sEngWorkTime = nastring;
 		else
 			sEngWorkTime = String.format("%.0f", curLoadMinWorkTime / 1000);
@@ -621,89 +616,10 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	}
 
 	// public engineLoad[] sPL;
-	/**
-	 * 引擎过热/耐久度检查。
-	 *
-	 * @param fm 本周期 FM 句柄快照（R1 下传, 单周期内同一 Blkx 实例）
-	 */
+	/** 推进发动机耐热余量；有油门却没有功率视为停车 */
 	public void checkOverheat(FMHandle fm) {
-		// R2 hasFM 守卫（P3 修复 NPE 点）: 旧版 Controller.getBlkx() 可能返回
-		// invalid 但非 null 的实例, 此处裸调 engLoad 不会炸; P2 桥接后 MISSING/CORRUPT
-		// 句柄 blkx 恒为 null, 裸调即 NPE —— 必须先守卫, 无 FM 时走既有降级:
-		// curLoadMinWorkTime 置哨兵值 → sEngWorkTime 显示 "-"
-		parser.Blkx blkx = fm.blkx;
-		engineLoad[] pL = (blkx != null) ? blkx.engLoad : null;
-		if (blkx == null || pL == null) {
-			curLoadMinWorkTime = 99999 * 1000;
-			return;
-		}
-		// curLoad = blkx.findmaxLoad(pL, nwaterTemp, noilTemp);
-		// 减去时间
-		double minWorkTime = 99999 * 1000;
-		/* 关发动机后，温度降到最低load后恢复 */
-		Boolean engOff = false;
-		if (sState.power[0] == 0 && sState.throttle > 0) {
-			/* 关发动机 */
-			engOff = true;
-			// Application.debugPrint("监测到引擎关闭");
-		}
-		// 水冷
-		curWLoad = blkx.findmaxWaterLoad(pL, nwaterTemp);
-		for (int i = 0; i < blkx.maxEngLoad; i++) {
-			if (i < curWLoad) {
-				if (pL[i].WorkTime != 0) {
-					pL[i].curWaterWorkTimeMili -= pollCycleDurationMs;
-					if (pL[i].curWaterWorkTimeMili < minWorkTime) {
-						minWorkTime = pL[i].curWaterWorkTimeMili;
-					}
-				}
-
-			} else {
-
-				if (engOff) {
-					// 关闭引擎直接回满
-					if (curWLoad == 0 || pL[curWLoad - 1].WorkTime < 0.1) {
-						// Application.debugPrint("回复水温耐久条");
-						pL[i].curWaterWorkTimeMili = pL[i].WorkTime * 1000;
-					}
-				} else {
-					// 大于load且工作时长不满则进行恢复（WEP时也允许恢复）
-					if (pL[i].RecoverTime != 0 && (1000 * pL[i].WorkTime > pL[i].curWaterWorkTimeMili)) {
-						pL[i].curWaterWorkTimeMili += (double) pollCycleDurationMs * pL[i].WorkTime / pL[i].RecoverTime;
-					}
-				}
-
-			}
-		}
-
-		// 油冷
-		curOLoad = blkx.findmaxOilLoad(pL, noilTemp);
-		for (int i = 0; i < blkx.maxEngLoad; i++) {
-			if (i < curOLoad) {
-				if (pL[i].WorkTime != 0) {
-					pL[i].curOilWorkTimeMili -= pollCycleDurationMs;
-					if (pL[i].curOilWorkTimeMili < minWorkTime) {
-						minWorkTime = pL[i].curOilWorkTimeMili;
-					}
-				}
-
-			} else {
-				if (engOff) {
-					// 关闭引擎直接回满
-					if (curOLoad == 0 || pL[curOLoad - 1].WorkTime < 0.1) {
-						// Application.debugPrint("回复油温耐久条");
-						pL[i].curOilWorkTimeMili = pL[i].WorkTime * 1000;
-					}
-				} else {
-					// 大于load且工作时长不满则进行恢复（WEP时也允许恢复）
-					if (pL[i].RecoverTime != 0 && (1000 * pL[i].WorkTime > pL[i].curOilWorkTimeMili)) {
-						pL[i].curOilWorkTimeMili += (double) pollCycleDurationMs * pL[i].WorkTime / pL[i].RecoverTime;
-					}
-				}
-			}
-		}
-
-		curLoadMinWorkTime = minWorkTime;
+		boolean engineOff = sState.power[0] == 0 && sState.throttle > 0;
+		curLoadMinWorkTime = heat.update(fm.blkx, nwaterTemp, noilTemp, engineOff, pollCycleDurationMs);
 	}
 
 	// 转弯半径和转弯时间计算
@@ -776,7 +692,7 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 			}
 		}
 		// R2 守卫: 无 FM 时 blkx=null, nitrokg 归 0（显示 "-"）
-		nitrokg = (fm.blkx != null) ? fm.blkx.nitro - (wepTime * nitroConsump) / 1000 : 0;
+		nitrokg = fm.blkx != null ? fm.blkx.nitro - wepTime * fm.blkx.nitroDecr / 1000 : 0;
 		if (nitrokg < 0)
 			nitrokg = 0;
 
@@ -1122,47 +1038,24 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		flapAllowAngle = getFlapAllowAngle(sState.IAS, downflap, fm);
 	}
 
-	/**
-	 * 获取最大转速（优先 FM, 无 FM 时自适应学习）。
-	 *
-	 * @param fm 本周期 FM 句柄快照（R1 下传）
-	 */
+	/** 最大转速：有 FM 直接用 FM 值；没有 FM 时用约 20 秒的飞行数据估计 */
 	public void getMaximumRPM(FMHandle fm) {
-		// FM 可用时每周期刷新：FMManager 在换机加载期间仍保留旧机句柄，若像旧逻辑那样
-		// 只在 getMaximumRPM=false 时取一次，会把旧机 maxRPM 永久锁死（tempest 3701 →
-		// f4u-4b 实际 2800），导致 throttle 110、RPM 2781 也被误判为转速低并循环告警。
-		// 没有 FM 时才走下面的自适应学习（20 秒内估计最大转速）。
 		if (fm.blkx != null) {
-			// 换机加载中 current() 仍是旧机句柄：旧机 maxRPM 不是本机阈值，先置 0
-			// 暂不判 RPM（0 同时让低/高转速比较不成立），等新 FM READY 后再刷新。
-			String target = FMManager.getInstance().currentTargetName();
-			if (target != null && !target.equals(fm.name)) {
-				maximumThrRPM = 0;
-				getMaximumRPM = false;
-				return;
-			}
 			maximumThrRPM = fm.blkx.maxRPM;
 			getMaximumRPM = true;
 			return;
 		}
-		if (!getMaximumRPM) {
-			// 自适应获得(无FM)
-
-			// 获得最大转速，条件是以最大转速持续约20秒或者桨距
-			if (checkMaxiumRPM < 20000 / freq) {
-				if (sState.IAS > 50) {
-					if (sState.RPM >= maximumThrRPM) {
-						// Application.debugPrint(sState.RPM
-						// +","+maximumThrRPM);
-						maximumThrRPM = (ratio_1 * maximumThrRPM) + ratio * (sState.RPM);
-					}
-					checkMaxiumRPM++;
-				}
-			} else {
-				getMaximumRPM = true;
-			}
+		if (getMaximumRPM)
+			return;
+		if (checkMaxiumRPM >= 20000 / freq) {
+			getMaximumRPM = true;
+		} else if (sState.IAS > 50) {
+			if (sState.RPM >= maximumThrRPM)
+				maximumThrRPM = ratio_1 * maximumThrRPM + ratio * sState.RPM;
+			checkMaxiumRPM++;
 		}
 	}
+
 
 	public void updateCompass() {
 		if (sIndic.compass != -65535) {
@@ -1255,38 +1148,28 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	 * @param fm 本周期 FM 句柄快照（R1 下传）
 	 */
 	public void updateSpeedRatio(FMHandle fm) {
-		// R2 hasFM 守卫: blkx 非 null 即 READY, 无 FM 时比值归零（UI 端 hide-when-zero 隐藏）
-		parser.Blkx blkx = fm.blkx;
-		if (blkx == null) {
-			speedLimitRatio = 0.0;
-			aileronLockRatio = 0.0;
-			rudderLockRatio = 0.0;
-			return;
-		}
-
-		double wingSweep = 0;
-		if (isWingSweepValid()) {
-			wingSweep = sIndic.wsweep_indicator;
-		}
-
+		// 8111 的马赫只有两位小数，误差很大；按大气模型用表速反推，不依赖 FM
 		double ias = getIAS();
-		// double mach = getMach(); 战雷的mach是小数点后两位的, 有很大的误差, 我们根据地球大气模型手动计算
-		double iasLimit = blkx.getVNEVWing(wingSweep);
-		double machLimit = blkx.getMNEVWing(wingSweep);
-		double aileronLockSpeed = blkx.aileronEff;
-		double rudderLockSpeed = blkx.rudderEff;
-		// 直升机无副翼/方向舵 (周期变距/尾桨), FM 的 EffectiveSpeed 是模板占位值 (issue #65):
-		// 锁定速度归零 → 速度条锁定线隐藏; VNE/Mach 超速比值保留 (直升机超速限制真实存在)
-		if (blkx.isHelicopter) {
-			aileronLockSpeed = 0;
-			rudderLockSpeed = 0;
-		}
-		
-		// 1. 根据地球大气模型计算mach
 		double iasPerMach = 3.6 * Math.sqrt(1.4 / 1.225 * 101325 * Math.pow((1 - 0.0000225577 * sState.heightm), 5.25588));
 		mach = ias / iasPerMach;
 
-		// 2. 计算速度比值
+		parser.Blkx blkx = fm.blkx;
+		if (blkx == null) {
+			// 没有极限数据：比值归零，速度条随之隐藏，不能留着上一架飞机的值
+			speedLimitRatio = 0.0;
+			aileronLockRatio = 0.0;
+			rudderLockRatio = 0.0;
+			unitMachLimitRatio = 0.0;
+			return;
+		}
+
+		double wingSweep = isWingSweepValid() ? sIndic.wsweep_indicator : 0;
+		double iasLimit = blkx.getVNEVWing(wingSweep);
+		double machLimit = blkx.getMNEVWing(wingSweep);
+		// 直升机没有副翼/方向舵，FM 里的 EffectiveSpeed 是模板占位值（issue #65）
+		double aileronLockSpeed = blkx.isHelicopter ? 0 : blkx.aileronEff;
+		double rudderLockSpeed = blkx.isHelicopter ? 0 : blkx.rudderEff;
+
 		double iasRatio = ias / iasLimit;
 		double machRatio = mach / machLimit;
 		// 3. 计算更大的速度
@@ -1311,15 +1194,9 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 	 * @param fm 本周期 FM 句柄快照（R1 下传）
 	 */
 	public void updateStallSpeed(FMHandle fm) {
-		// R2 hasFM 守卫: 无 FM 时保持上次值/初始值 0（UI 端按无效值隐藏）
 		parser.Blkx blkx = fm.blkx;
-		if (blkx == null) {
-			return;
-		}
-
-		// 直升机无机翼失速概念 (issue #65): 纯机翼公式对直升机无意义 (小翼面积算出 ~500km/h);
-		// 必须显式清零而非早退——Service 跨换机长存且 stallSpeed 无重置点, 早退会残留上一架固定翼的值
-		if (blkx.isHelicopter) {
+		// 没有 FM，或直升机（无机翼失速概念，issue #65）
+		if (blkx == null || blkx.isHelicopter) {
 			stallSpeed = 0;
 			return;
 		}
@@ -1586,23 +1463,6 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		}
 	}
 
-	/**
-	 * 重置引擎耐久计时（engLoad 为共享会话状态, 就地改写语义见 FMHandle javadoc 声明,
-	 * "换机 = 新 Blkx 实例" 天然保证会话状态不串机, 此处保持就地改写不变）。
-	 *
-	 * @param fm 本周期 FM 句柄快照（R1 下传）
-	 */
-	public void resetEngLoad(FMHandle fm) {
-		// R2 hasFM 守卫: blkx 非 null 即 READY, 无 FM 时无耐久数据可重置
-		parser.Blkx blkx = fm.blkx;
-		if (blkx != null) {
-			for (int idx = 0; idx < blkx.maxEngLoad; idx++) {
-				blkx.engLoad[idx].curWaterWorkTimeMili = blkx.engLoad[idx].WorkTime * 1000;
-				blkx.engLoad[idx].curOilWorkTimeMili = blkx.engLoad[idx].WorkTime * 1000;
-			}
-		}
-	}
-
 	// 重置变量
 	public void resetvaria() {
 		// R1 周期快照: 本方法（及下传的 resetEngLoad）全程使用这一次取到的句柄,
@@ -1655,9 +1515,9 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		maxTotalHp = 0;
 		maxTotalThr = 0;
 		diffspeed = 0;
-		curLoadMinWorkTime = 99999 * 1000;
+		curLoadMinWorkTime = HeatBudget.UNLIMITED_MS;
 		/* 刷新引擎工作时间 */
-		resetEngLoad(fm);
+		heat.refill(fm.blkx);
 		// if(c.getBlkx() != null && c.getBlkx().maxEngLoad !=
 		// 0)c.getBlkx().resetEngineLoad();
 		FuelCheckMili = clock.millis();
@@ -1672,29 +1532,15 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 		flapAllowAngle = Float.MAX_VALUE;
 		totalFuelPrev = 0;
 		isStateJet = false;
-		nitrokg = 0;
-		nitroConsump = 0;
 		nitroEngNr = 0;
-
-		calcSpeedSMA = cH.new SimpleMovingAverage((int) (1000 / freq));
-		diffSpeedSMA = cH.new SimpleMovingAverage((int) (1000 / freq));
-		sepSMA = cH.new SimpleMovingAverage((int) (1000 / freq));
-		turnrdsSMA = cH.new SimpleMovingAverage((int) (1000 / freq));
-		sumSpeedSMA = cH.new SimpleMovingAverage((int) (1000 / freq));
-		energyDiffSMA = cH.new SimpleMovingAverage((int) (1000 / freq));
+		int second = (int) (1000 / freq);
+		calcSpeedSMA = cH.new SimpleMovingAverage(second);
+		diffSpeedSMA = cH.new SimpleMovingAverage(second);
+		sepSMA = cH.new SimpleMovingAverage(second);
+		turnrdsSMA = cH.new SimpleMovingAverage(second);
 		fuelTimeSMA = cH.new SimpleMovingAverage(4);
-		// R2 守卫: 无 FM 时保持 nitrokg/nitroConsump 归零值（与 updateWepTime 的守卫配套）
-		if (fm.blkx != null) {
-			engineLoad[] pL = fm.blkx.engLoad;
-			nitrokg = fm.blkx.nitro;
-			nitroConsump = fm.blkx.nitroDecr;
-			if (pL != null) {
-				for (int i = 0; i < fm.blkx.maxEngLoad; i++) {
-					pL[i].curWaterWorkTimeMili = pL[i].curWaterWorkTimeMili;
-					pL[i].curOilWorkTimeMili = pL[i].curOilWorkTimeMili;
-				}
-			}
-		}
+
+		nitrokg = fm.blkx != null ? fm.blkx.nitro : 0;
 
 		// Initialize Strings to Defaults
 		totalHpStr = nastring;
@@ -1834,12 +1680,9 @@ public class Service implements Runnable, ui.model.TelemetrySource {
 				if (isPlayerLive()) {
 					// 读取map info
 
-					host.onPlayerLive();// 打开面板
-					// P4 换机轻量 swap: 只换 FM 句柄（FMManager 负责去重/负缓存/异步加载），
-					// 不再重启 Controller——旧版 S4toS1 重启销毁全部 overlay 致 HUD 闪断，且与
-					// 旧 FM 回退逻辑叠加曾构成 issue #55 换机死循环（P2 已断根，P4 删重启路径）。
-					// identify/onAircraftChanged 同目标零成本，10Hz 轮询安全。
+					// 先换 FM 再通知界面：面板打开、会话重置时看到的已经是本机数据
 					FMManager.getInstance().identify(sIndic.type);
+					host.onPlayerLive();
 					host.onAircraft(sIndic.type);
 					// speedvp = sState.IAS;
 					// 开始计算数据

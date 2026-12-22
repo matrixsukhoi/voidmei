@@ -237,20 +237,6 @@ public class Controller implements ServiceHost {
 			// 防 FM_CHANGED/config 变化再走 preview 刷新误杀 gameModeOnly overlay
 			settingsPreviewActive = false;
 
-			// 自动隐藏任务栏
-
-			// 初始化MapObj以及Msg、gamechat
-			// P4: cur_fmtype 已删——机型识别唯一写者收敛到 Service 轮询链路
-			//（processPollingCycle 每轮 identify + onAircraftChanged），changeS3 只做首次触发
-			// P2: FM 单一真相源 —— 进游戏识别到机型即通知 FMManager 异步加载
-			//（identify 高频安全：目标未变零成本；缺失机型走负缓存不再重试）
-			FMManager.getInstance().identify(S.sIndic.type);
-			// Removed getfmdata call - Service will trigger load via calculate or start
-			// Application.debugPrint("状态3，连接成功，释放状态条，打开面板");
-			// usetempratureInformation =
-			// Boolean.parseBoolean(getConfig("usetempInfoSwitch"));
-			// Application.debugPrint(usetempratureInformation);
-			// NotificationManager.showNotification(createWebNotificationTime(3000));
 			if (showStatus && SB != null) {
 				SB.S3();
 				SB.doit = false;
