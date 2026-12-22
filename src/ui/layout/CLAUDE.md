@@ -15,6 +15,6 @@
 | 症状 | 原因 |
 |---|---|
 | 新行类型不显示 | 未在 `RowRendererRegistry` 注册 renderer |
-| 设置改动不即时生效 | 配置键没进 `Controller` 对应 overlay 的 `.withInterest()` |
+| 设置改动不即时生效 | 配置键没进 `OverlayCatalog` 里对应面板的 `.withInterest()`（按前缀匹配） |
 | hidden 行占位/崩溃 | hidden renderer 返回 null；动态页需容忍 null 组件 |
 | 功能列表内容 2~3 次/秒闪烁 | HELP 行只有标签却挂了 `alignLabel`；`ResponsiveGridLayout.layoutContainer` 用标签当前 `getHeight()` 回写首选尺寸，形成“布局→改首选尺寸→再布局”振荡。HELP 行不要设 `alignLabel`；网格只强制宽度，高度用 UI 自然首选高度且等值才回写 |

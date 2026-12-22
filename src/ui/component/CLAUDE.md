@@ -1,6 +1,6 @@
 # HUD 组件（ui.component）
 
-MiniHUD 的可插拔视觉部件：`HUDComponent` 接口（`getId`/`getPreferredSize`/`draw(Graphics2D,x,y)`/`onDataUpdate(HUDData)`），`AbstractHUDComponent` 提供可见性管理。现有：`LinearGauge`/`LabeledLinearGauge`（条形表）、`SpeedRatioBar`、`FlapAngleBar`、`CompassGauge`（含离体/随体模式与北极三角）、`CrosshairGauge`（贴图或软件绘制）、`AttitudeIndicatorGauge`、`TextGauge`、`WarningOverlay`。`CompassGauge` 与 `AttitudeIndicatorGauge` 的 `inertialMode` 语义一致：`true` = 离体（北向/地平线固定），`false` = 随体；不要再把罗盘单独取反。MiniHUD 的原子组件在 `ui/minihud/widget/`。
+可复用的视觉部件，继承 `HUDComponent`（`getPreferredSize()` / `draw(g, x, y)` / `onFrame(Frame)`）：`LinearGauge`（条形表）、`StageGauge`（增压器分档）、`CrosshairGauge`（准星）。MiniHUD 的原子组件在 `ui/minihud/widget/`。罗盘和姿态仪的离体/随体语义一致：离体 = 北向/地平线固定；不要再把罗盘单独取反。
 
 **彻底原子化（v1.587+）**：MiniHUD 注册表里只有原子组件：文本（一个读数或一段静态文本）、条/量表（一根条及其刻度）、罗盘、姿态仪、背景板。**禁止**再出现“一个组件内部排多个独立读数/条/表”的复合组件；`label/unit/precision` 是文本组件的格式化属性，不是可独立移动的子组件。编辑器里的“行/预设”是一次性创建多个原子组件并成组的宏，插入后就是普通组件。显示格式由各组件按实例属性自行生成，不再依赖全局开关。
 
@@ -10,10 +10,10 @@ MiniHUD 的可插拔视觉部件：`HUDComponent` 接口（`getId`/`getPreferred
 
 - **单位化尺寸**：**禁止硬编码像素**（4K/低分屏必坏）。一切尺寸 = `ctx.hudFontSize` × 浮点倍数（1 Unit ≈ 1 行高）；`getPreferredSize()` 按字体度量计算
 - **draw() 零分配**：60+ FPS 热路径，禁止 `new Color/Font`、`String.format`——Color/Font 缓存为字段或 static final，数字用复用 `char[]` 缓冲（参考 `LinearGauge.valueBuffer`）；`draw()` 必须是无副作用的纯读
-- **脏检查**：`onDataUpdate` 里比较新值与 `lastValue`，变化小于阈值直接跳过
+- **脏检查**：面板按 Frame 更新，值没变不重画
 - **模板宽度防抖动**：数值宽度随内容变会跳（99→100），用 `setTemplate("ALT 88888")` 锁定最大宽度
 - **预览值归组件**：`preview` 属性是该组件在设置预览里的演示文本；不要再靠全局演示数据覆盖文本组件，否则自定义/迁移布局会露出错误的模板占位值。出厂默认的演示值是旧版预览值（`α 20`、`0/100`、`BRK/GEA`、无 SPD/ALT/SEP 标签）
-- 数据一律经 `onDataUpdate(HUDData)` 传入，组件无状态不自己取数
+- 数据一律经 `onFrame(Frame)` 传入，组件不自己取数
 
 ## 布局系统
 
@@ -21,7 +21,7 @@ MiniHUD 是自由画布：场景只按组件绝对坐标（单位 × `ctx.hudFon
 
 ## 新增原子组件四步
 
-1. 实现 `HUDComponent`（或继承 `AbstractHUDComponent`），只画一个语义视觉
+1. 继承 `HUDComponent`，只画一个语义视觉
 2. 在 MiniHUD 组件注册表登记类型（type 永不复用/改名，并声明分类/缩放能力）
 3. 按实例属性创建组件并套用样式
 4. 需要实时数据的在场景构建/更新里接线

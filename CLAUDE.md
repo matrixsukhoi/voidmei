@@ -15,9 +15,9 @@
 # **测试用例不擅自新增**: agent 缺少用户手里的场景上下文, 场景理解不透时写出的测试牛头不对马嘴、分不清等价类 (2026-09-25 哨兵值场景测试返工: 同一数据形态在不同局被标成两个矛盾的场景, 五个资产只留空壳帧一个)。要加测试时等用户明确指示怎么加
 # 历史上发现的容易踩坑的地方:
  - 直升机有的有可释放起落架, 有的是固定起落架
- - 战雷 8111 状态转换窗口的退化帧形态 (2026-09-25 真机抓包, f4u-4b): 选机/载入/RTB 期 state 发单键 `{"valid": false}` 空壳帧; 载入后有一段幽灵帧 (state 是上一局冻结的全量真数据, indicators 只剩 3 键 type=dummy_plane, 靠 DUMMY_PLANE 检查挡住); 空中出生从按出击到出生 ~17 秒是 27 键占位帧 (缺 AoA/AoS/Ny/水温, IAS=0/RPM=600, indicators 温度=-273.15 绝对零度); RTB 后 Ny/AoA/AoS 可单独缺失十几秒; J3 后 ~11 秒仍是真实值 (死亡回放, 油门残留/RPM 衰减), 哨兵守卫拦不住, 由死亡检测收口。防线: State/Indicators isSingleKeyFrame 丢弃空壳帧、playerLive 类判定用 >0、VoiceWarning 各告警消费原始字段前加哨兵守卫、formatDataAsStrings 哨兵显示 "-"。**已拍板不做**: 出生等待占位帧的整帧丢弃——"哪个机型在什么时机缺哪些键"是战雷侧实现行为, 无契约可依 (机型间也无等价类可言, 先例: P-63 无 RPM throttle 键), 抽样归纳不出可靠判据, 收益小不投入。新增消费 8111 原始字段的判断必须防哨兵值
- - 8111 每发字段的口径分两类, 需求/修复时先确认要哪一种: **推力、功率的面板合计 = 全部发动机合计** (`State.totalThr` / `Service.updateEngineState` 按 engineNum 累加); 逐台值也在 `State.thrust[]`/`State.power[]`（`thrust N, kgs`/`power N, hp`），动力信息分台显示走 `TelemetrySource.getEngineThrust/getEnginePower`；**转速、桨距角、进气压、水温、油温、油门、混合比、散热器、增压器 = 只解析 1 号机** (`State` 单值字段 + `RPM 1`/`manifold pressure 1`), 多发机型每个指标在 UI 上也只有一条。2026-12 修推力回归: v1.581 零GC绑定把原来的总量 `sTotalThr` 换成了单发 `thrust[0]`, 多发喷气只显示 1 号机推力 (v1.581~v1.587), 修复后 `getThrust()` = 全发合计。别照搬同类字段的来源
- - 语音告警的转速基准 `Service.maximumThrRPM` 不能只在 `getMaximumRPM=false` 时从 `FMManager.current()` 取一次：换机/进游戏时新 FM 是异步加载的，加载完成前 `current()` 仍是旧机句柄，会把旧机 maxRPM 锁死（实测 tempest 3701 残留到 f4u-4b 实际 2800；throttle 110 / RPM 2781 被算成 75% 低转速，warn_lowrpm 每 10 秒循环误报，8111 数据本身正常）。现在 FM 可用时每周期刷新；以后新增任何从 FM 派生的缓存值都不能用“只取一次”的锁，或者必须挂到 FM 句柄/名称上失效。
+ - 战雷 8111 状态转换窗口的退化帧形态 (2026-09-25 真机抓包, f4u-4b): 选机/载入/RTB 期 state 发单键 `{"valid": false}` 空壳帧; 载入后有一段幽灵帧 (state 是上一局冻结的全量真数据, indicators 只剩 3 键 type=dummy_plane, 靠 DUMMY_PLANE 检查挡住); 空中出生从按出击到出生 ~17 秒是 27 键占位帧 (缺 AoA/AoS/Ny/水温, IAS=0/RPM=600, indicators 温度=-273.15 绝对零度); RTB 后 Ny/AoA/AoS 可单独缺失十几秒; J3 后 ~11 秒仍是真实值 (死亡回放, 油门残留/RPM 衰减), 由地图上的 Player 图标判阵亡收口。防线: State/Indicators 丢弃单键空壳帧; 阶段只由 `Phase.next` 判定; 哨兵值在 `FlightModel` 写进 Frame 前统一变成 NaN (缺失), 面板显示 "-"、告警比较不成立。**已拍板不做**: 出生等待占位帧的整帧丢弃——"哪个机型在什么时机缺哪些键"是战雷侧实现行为, 无契约可依 (机型间也无等价类可言, 先例: P-63 无 RPM throttle 键), 抽样归纳不出可靠判据, 收益小不投入。新增变量时在 `FlightModel` 里把哨兵值转成 NaN, 下游不用各自防
+ - 8111 每发字段的口径分两类, 需求/修复时先确认要哪一种: **推力、功率的面板合计 = 全部发动机合计** (`Var.THRUST`/`Var.POWER`); 逐台值也在 `State.thrust[]`/`State.power[]`（`thrust N, kgs`/`power N, hp`），分台显示走 `engineThrust[N]`/`enginePower[N]`；**转速、桨距角、进气压、水温、油温、油门、混合比、散热器、增压器 = 只解析 1 号机** (`State` 单值字段 + `RPM 1`/`manifold pressure 1`), 多发机型每个指标在 UI 上也只有一条。2026-12 修推力回归: v1.581 零GC绑定把原来的总量 `sTotalThr` 换成了单发 `thrust[0]`, 多发喷气只显示 1 号机推力 (v1.581~v1.587), 修复后 `getThrust()` = 全发合计。别照搬同类字段的来源
+ - 从 FM 派生的值不要缓存成“只取一次”: 每轮从 `Frame.fm` 现取。旧版把 maxRPM 锁在换机前的旧机上, 导致 f4u-4b 循环误报低转速
 
 # CLAUDE.md
 
@@ -82,7 +82,7 @@ python script/replay_8111.py --capture build/flow_8111.jsonl.gz
 
 ### 运行中 JVM 状态探针（只读排障）
 
-8111 只反映接口原始值；要确认 VoidMei 自己**实际消费/缓存的值**（例如告警用的 `Service.maximumThrRPM`、`getMaximumRPM`、`playerLive`、`playerDeadOnMap`、`sState` 字段，`FMManager.current()` 的句柄/`blkx.maxRPM`，以及 `OverlayManager.entries["enableVoiceWarn"]` 里各 `VoiceAlert` 的 `isAct`/`lastTimePlay`），用 JDK8 Attach API 把只读 agent 挂到运行中的 JVM。工具在 `script/live_probe/`（`AttachProbe.java` + `LiveProbe.java` + `MANIFEST.MF`），只反射读字段，不改程序状态；输出追加到指定的 dump 文件，可隔几秒再挂一次对比 `lastTimePlay` 是否在推进。
+8111 只反映接口原始值；要确认 VoidMei 自己**实际算出来的值**，用 JDK8 Attach API 把只读 agent 挂到运行中的 JVM。面板、告警、记录都只读 Frame，所以探针打印最新一份 Frame（阶段、机型、FM 状态、告警、全部变量）、各窗口可见性、最近播放过的语音和 8111 原文就够排障。工具在 `script/live_probe/`（`AttachProbe.java` + `LiveProbe.java` + `MANIFEST.MF`），只反射读字段，不改程序状态；输出追加到指定的 dump 文件。
 
 项目根目录下 PowerShell 流程（`$jdk` 是 javac 所在 JDK，需有 `lib/tools.jar`）：
 
@@ -100,7 +100,7 @@ Get-Content build/live_probe/dump.txt -Encoding UTF8
 
 - 目标 JVM 按 **Agent-Class 类名**缓存已加载的 agent 类；改了 `LiveProbe.java` 后再挂同名 agent 不会重载新代码。必须复制一份换新类名（连同 `MANIFEST.MF` 的 `Agent-Class` 重打 jar）或重启目标进程，再 attach。
 - PowerShell 5 别用 `Set-Content -Encoding UTF8` 生成 Java 源（带 BOM，javac 报非法字符 `\ufeff`）；用 `[IO.File]::WriteAllText(..., (New-Object Text.UTF8Encoding($false)))` 或直接写文件。命令行里的 `-Dfile.encoding=UTF-8` 要整体加引号，否则 PowerShell 会把它拆成主类名。
-- agent 依赖运行中程序的字段名（`Application.ctr → Controller.S`、`Service.httpClient/sState/sIndic`、`OverlayManager.entries` 的 `OverlayEntry.instance`、`VoiceWarning.alerts` 等）；字段改名/私有化后探针会打印 `<no field>`/`PROBE ERROR`，按当前源码调整探针而不是改被测逻辑。
+- agent 依赖字段名（`Application.ctr → Controller.game/overlays → GameMode.service/alerts → Service.frame/http`）；改名后探针会打印 `PROBE ERROR`，按当前源码调整探针，不要改被测代码。
 - 探针只用于观察；验证源码修复要重新编译并**重启 VoidMei** 载入新 `bin/`（正在运行的 JVM 不会因为磁盘 class 变了而更新）。
 
 ## 目录职责（单一来源架构）
@@ -163,55 +163,68 @@ python script/build.py fmdata-upload
 
 ## 架构
 
+### 一条数据流
+
+```
+8111 → Service 线程（唯一的循环，默认 80ms 一轮）
+         HttpHelper 抓取 → State/Indicators/MapView 解析
+         → Session：Phase 状态机 → FMManager 识别机型（换机时当场读 FM）
+                    → FlightModel 推算 → AlertRules 判定告警
+         → Frame（不可变，每轮必出，断线、阵亡也出）
+             ├ AlertPlayer、FlightRecorder：逐份接收
+             └ GameMode 的 33ms 定时器（EDT）取最新一份 → OverlayManager 更新所有面板和窗口显隐
+
+热键 / 按钮 / 改配置 / FM 换了 → UIStateBus（只管“发生了一次”的事，不传飞行数据）
+```
+
+规则（以前的窗口消失、数值冻结、告警循环响，多出自违反其中某一条）：
+
+1. 面板、告警播放、飞行记录**只读 Frame**，不碰 `Service`/`State`/`FMManager.current()`。
+2. 每个量只在循环里算一次，消费者不重算。加数据 = `Var` 加一项 + `FlightModel` 写入。
+3. 阶段只由 `Phase.next` 判定：`OFFLINE`/`WAITING`/`DEAD`/`FLYING`，别处不自行推断“活着没有”。
+4. 缺失一律是 NaN：面板显示 "-"，比较不成立所以告警不响。不要往外传 -65535，也不要用 0 冒充。
+5. 变量名在加载时解析，写错会记错误日志并显示 "-"。cfg 里的 `getXxx` 是用户配置沿用的旧名，登记在 `Var` 里，不能删。
+6. FM 同步加载（多数 20ms 左右，每次换机只读一次），`Blkx` 加载后只读；加力、耐热等一条命内的状态在 `FlightModel`。
+7. 窗口显隐每次按阶段、焦点、开关重算，与实际不符才 `setVisible`（重复调用会让全屏游戏掉帧，issue #54）。
+8. 某一项算错只损失那一项，本轮照常出 Frame。
+
+不做：插件加载、玩家自写算法、对外协议、消息队列。
+
 ### 包一览（src/）
 
-- **`prog/`** 内核：`Launcher`（GPU 兼容 JVM 属性，须在 AWT 加载前设置）→ `Application` → `Controller`（生命周期/overlay 协调）→ `Service`（HTTP 轮询+计算后台线程，最大文件）；`OverlayManager`（overlay 可见性，方法须 synchronized）；`AlwaysOnTopCoordinator`（单例 z-order/对话框协调，WeakReference）；`FocusMonitor`（游戏失焦自动隐藏，复用 Service 轮询）；`fm/`（FM 单一真相源：`FMManager` 单例 identify/负缓存/FM_CHANGED 广播，`dataUpdated()` 供热替换后清负缓存强制重载；`FMLoader` 项目内唯一 `new Blkx` 点，全程 catch(Throwable)→READY/MISSING/CORRUPT；`FMDataUpdater` FM 数据在线自动更新一条链（检查→下载→sha256→解压→rename 替换→`dataUpdated()` 生效，`-Dvoidmei.fmdata.update=force/off` 开发与 e2e 用）；`FMHandle` 不可变句柄；`FMDataPaths` 路径唯一来源）；`config/`、`audio/`、`util/`、`hotkey/`、`i18n/`、`model/`、`event/`（`UIStateBus`/`FlightDataBus`）
-- **`parser/`** 数据摄取：`State`/`Indicators`（8111 JSON）、`Blkx`（FM .blk 解析）、`record/`（`.wpr` 飞行记录容器 + ACMI/CSV 导出）等
-- **`ui/`** 界面：`MainForm`（设置窗）、`overlay/`（各 HUD overlay：MiniHUD 与准星已拆为独立窗 + `logic/HUDCalculator` + `model/HUDData`）、`minihud/`（MiniHUD 自由画布布局与编辑器）、`layout/`（ui_layout.cfg 动态生成设置面板 + 17 种 renderer）、`component/`（HUD 原子部件）、`base/`（`DraggableOverlay`/`FieldOverlay`）、`model/`（`TelemetrySource` 等）、`replica/`、`util/`、`window/comparison/`（飞机对比）
+- **`prog/`** `Launcher`（JVM 属性，须在 AWT 前）→ `Application` → `Controller`（设置界面与预览、配置和热键的转发）→ `GameMode`（从点“开始”到回设置界面之间存在的一切）；`Service`（循环）、`Session`（一轮原始数据变一份 Frame）；`OverlayCatalog`（面板登记）、`OverlayManager`（开关与显隐）
+- **`prog/frame/`** `Frame`、`Var`（全部变量）、`Phase`、`VarRef`/`Condition`（cfg 里的 `:target` 与 `:visible-when`）
+- **`prog/calc/`** `FlightModel`、`AlertRules` 及其小部件；**`prog/audio/`** 播放；**`prog/recording/`** 飞行记录
+- **`prog/fm/`** `FMManager`（识别、去重、负缓存、FM_CHANGED）、`FMLoader`（项目内唯一 `new Blkx`，出错转成 MISSING/CORRUPT）、`FMHandle`（不可变句柄）、`FMDataPaths`、`FMDataUpdater`（在线更新：检查→下载→校验→解压→替换→`dataUpdated()`；`-Dvoidmei.fmdata.update=force/off`）
+- **`parser/`** 8111 JSON、`Blkx`、`record/`（`.wpr` 与导出）
+- **`ui/`** `MainForm`、`base/`（`DraggableOverlay` → `CanvasOverlay` → `FieldOverlay`）、`overlay/`、`minihud/`、`component/`、`layout/`（由 ui_layout.cfg 生成设置页）、`window/comparison/`
 
-### 数据流
-
-```
-8111 HTTP API (~10Hz) → Service 线程: 解析 JSON → FMManager.identify → FMLoader (后台线程)
-  → 预计算 HUDData (降低 EDT 延迟 ~40-60ms) → FlightDataBus 发布 FlightDataEvent
-  → 各 overlay (FlightDataListener) → SwingUtilities.invokeLater → EDT 渲染
-```
-
-- **HUDData 预计算**：计算在 Service 线程完成，EDT 只消费 `event.getHudData()`；overlay 内 dirty check（值变才重绘）
-- **FM 加载**：Service 每轮 `identify(sIndic.type)`（同目标零成本），计算取 `FMManager.current()` 快照；无 FM 时相关指标按 0/上次值/MAX_VALUE 降级，UI 配合 visible-when 隐藏。**EDT 上不允许 new Blkx / FMLoader.load**（R3 规则）
-- **引擎类型过滤**：Service 按引擎类型将无关指标置 0（喷气：进气压/水温；活塞：推力），配合隐藏逻辑
+调试：`-Dvoidmei.debug=true` 开详细日志。
 
 ### 飞行记录（v1.588+）
 
-- **生命周期**：`Controller.openpad()` 创建 `prog.recording.FlightRecorder`；`Service` 地图轮询（约 2Hz）调 `onMapTick`。只有 `playerLive && !playerDeadOnMap && 坐标有效 && map_info.grid_size>0` 的帧才写入；连续无效 4 个轮询（约 2 秒）收尾，换机型立即收尾并开新。**一个连续在场周期 = 一个 `.wpr`**（死亡/退局收尾，重生开新）。
+- **生命周期**：`GameMode` 创建 `FlightRecorder`，每份 Frame 都交给它，地图轮询有新坐标（约 2Hz）才写一帧。只有 `FLYING`、坐标有效且 `grid_size>0` 时写入；离开这个状态 2 秒收尾，换机型立即收尾并开新。**一个连续在场周期 = 一个 `.wpr`**（死亡/退局收尾，重生开新）。
 - **默认开启**：配置键 `flightRecording`（不是旧的 `enableLogging`，旧键在模板合并时消失）。记录期间只写内存，收尾一次编码落盘；`FlightRecorder` 静态 shutdown hook 覆盖托盘/主窗 `System.exit`，但 `taskkill /F` 仍会丢当前未收尾的一份（这是已知边界）。
 - **格式**：`.wpr` v2 与 wp8f 完全互通（`WPR1` + meta JSON + 组 0 CSV + `/map.img` 底图）。43 列的表头/小数位定义在 `parser/record/RecordFrame`，改列必须同步 wp8f 规范。**组 0 只记玩家**，不记录其他飞机。
 - **地图尺度坑**：`.wpr` meta 的 `width_m/height_m` 用 `map_max-map_min`（wp8f 铺底图口径）；VoidMei 导出 ACMI/CSV 的距离用额外字段 `grid_size_x/grid_size_y`（真机物理米数）。两者真机不相等，**不要混用**；wp8f 的 serde 会忽略额外字段。
 - **底图**：`MapImageCache` 异步拉 `/map.img`（`OneShotHttp.getBytes`，支持 Content-Length/chunked）；拉不到就写无底图记录，不影响轨迹。底图只在记录开始/收尾各尝试一次，失败 30 秒内不重试。
 - **导出**：设置页「飞行记录 → 选择记录下拉 + 导出记录」（下拉按修改时间从新到旧，默认最新一条；可选 records/ 下任意 `.wpr`），支持 TacView ACMI 2.2、TacView Real-life CSV、FlatCSV。ACMI/CSV 的 Time 都按首帧归零（ACMI 用秒、TacView CSV 用带 3 位小数的秒）；零点经纬度可配，8111 没有真实经纬度，导出的是局部坐标。**不做回放 UI**——用 TacView 或 wp8f 控制台看。
-- **哨兵值**：`aviahorizon_*`/`compass`/`radio_altitude` 等字段缺失是 -65535，`FlightRecorder` 统一按 0 记录；无姿态仪机型回放姿态为 0，但轨迹/高度仍正确。死亡回放期 `playerLive` 可能仍为 true，靠 `playerDeadOnMap` 收口。
+- **缺失值**：姿态、罗盘、无线电高度等缺失时按 0 记录；无姿态仪机型回放姿态为 0，但轨迹、高度仍正确。
 - **旧功能已删除**：`FlightLog`/`FlightAnalyzer`/`DrawFrame`/`DrawFrameSimpl` 及 `records/*.csv`、爬升/滚转/过载分析图全部移除。不要重新引入父子/曲线窗。
-- **已做离线端到端验证（2026-11-14 jf_17 全流程抓包，74s）**：`capture_flow_8111.py` 抓包 → `replay_8111.py` 回放 → 真实 `OneShotHttp`/`State`/`Indicators`/`MapInfo`/`MapObj` + `FlightRecorder` 无 GUI 驱动。菜单/坦克/无数据/阵亡期不写帧；阵亡 ~2s 收尾、重生开新；94 帧的 x/y、高度、IAS/TAS、姿态、舵面、油门、燃油等与抓包逐字段一致；`.wpr` 内嵌 1024×1024 底图与抓包字节一致；ACMI/CSV/FlatCSV 导出正确。真机 App 的 `calculate()` FM 派生列未完全覆盖（本地 `jf_17` 物理 FM 解析 NPE）。
 
 ### 出生计时器（2026-12）
 
-- **在已有「飞行信息」面板里，不是独立 overlay**（用户明确要求）：`ui_layout.cfg` 的飞行信息「数据开关」组末尾加了一行 `数据`：「出生计时」→ `getSpawnTimerSeconds`，格式 `TIME_MM_SS`（显示 `MM'SS`，未出生/重置为 `--'--`），无单位，默认开、可随飞行信息一起开关；预览值 `14'37`。行数据来自 `Service`（实现 `TelemetrySource.getSpawnTimerSeconds()`，未出生/已重置返回 -1）。**不要为它再加独立面板/独立开关键**。
-- 计时口径是**存活时间**：第一次出生开始，同一局内一直累计，直到阵亡或 J3 退局才归 0，重生重新起点。**机场维修、加油、补弹、停机等待不重置**（用户 2026-12-20 明确）。实现上 `Service.updateSpawnTimer()` 只看 `spawnAliveOnMap`——只在 map poll 里由 `MapObj.isPlayerDead` 的结果更新；**不能复用 `playerLive`/`playerDeadOnMap`**：机场补给会触发 `resetvaria()` 清掉它们，停机也可能被 crash/stop 启发式判死，都会把维修中的计时误清零。计时起点 `spawnTimerStartNanos` 用 `System.nanoTime()` 单调时钟，地图 Player 图标确认最多带来一个地图轮询周期的滞后。出生判定不要自行加「占位帧/字段存在性」启发式（上文已拍板 8111 占位帧规则）。
-- 飞行信息是事件驱动的（`FlightDataBus`），而无效帧期间不发布事件：只靠事件会在阵亡/退局时把出生计时冻结在旧值。所以 `FlightInfoOverlay` 另有一个 EDT 上的 `javax.swing.Timer`（200ms，开始/停止随 init/dispose），通过 `FieldOverlay.refreshBoundField(key)` 用同一套零 GC 字段求值/格式化逻辑重算这一个字段，整数秒变化才 repaint；`reinitConfig()` 重建字段后会重置秒数缓存并立即刷新一次（否则刚从开关打开/重新绑定会停在预览值 14'37）。`onFlightData` 仍走 `FieldOverlay.updateBoundField()`，两者共用同一实现，不要复制格式化逻辑。
-- MiniHUD 的自定义数据段也直接反射读取 `TelemetrySource`。它原本只在 `FlightDataEvent` 中刷新；用户把出生计时放进自定义数据段时，阵亡/退局后的无效帧没有事件，字段会冻结在旧值。`MiniHUDOverlay` 现在用独立的 200ms EDT timer 调 `MiniHudScene.updateFieldData()`，只补刷自定义字段；普通 HUD 数据仍由事件驱动。新增自定义字段不要假设事件一定持续。
+- 只是「飞行信息」里的一行（`getSpawnTimerSeconds`，格式 `TIME_MM_SS`），**不要再加独立面板或独立开关键**（用户明确要求）。也可以作为 MiniHUD 自定义字段。
+- 口径是**存活时间**：阵亡或 J3 退局归零，重生重新起算；**机场维修、加油、补弹、停机不重置**（用户 2026-12-20 明确）。实现就是 `Session` 进入 `FLYING` 的时刻，阵亡由地图 Player 图标判定，所以出生最多滞后一个地图轮询周期。
 
 ### 线程与窗口规则
 
-- **EDT 规则**：Swing 组件更新必须 `SwingUtilities.invokeLater`；事件可能在后台线程回调
-- **阵亡语音告警抑制**：死亡回放期 `playerLive` 可能仍为 true，不能只用它判断；`Service.playerDeadOnMap` 由 map_obj 的 Player 图标判定（无图标/坐标越界），VoiceWarning 每轮检查该标志，阵亡后不跑告警检测、清 `fatalWarn`、并 `stopPlayback()` 停止仍在播放的 clip；重生找到 Player 图标后自动恢复
-- **退出契约（2026-12 修）**：`Controller.stop()` 必须先 `S.requestStop()` 再 `S=null`/`S1.interrupt()`；`Service.run` 以 `stopRequested` 为循环退出条件，**恢复分支的 sleep 不得吞 interrupt**——旧实现吞掉后线程一直活着，退出后每秒在 `closepad()` 对已置 null 的 S 解引用刷 NPE、进程不退出。触发场景是**游戏模式中左键点托盘**（`Application` 调 `ctr.stop()` 后重建 Controller），旧 Service 线程没停干净。`S4toS1()` / `closepad()` 必须容忍 `S==null`（Service 线程可能比 stop() 晚一轮进入）
-- **僵尸窗口防护**：注册进 `AlwaysOnTopCoordinator` 的窗口必须在 `dispose()` 中 `unregisterOverlay(this)`，否则 `FocusMonitor.showAllOverlays()` 会复活已销毁窗口
-- **焦点抢占防护**：`setFocusable(false)` 必须在 `registerOverlay()` 之前；对话框用 `dialogWillShow()`/`dialogDidDismiss()` 挂起/恢复 alwaysOnTop
-- **失焦显隐是异步 EDT 操作**：`FocusMonitor` 在 Service 线程触发 overlay 隐藏/恢复，EDT 队列可能积压；`AlwaysOnTopCoordinator` 用 generation 丢弃过期显隐任务，不能改回无版本校验的 `invokeLater(setVisible)`。快速切焦时旧 hide 晚于新 show 会让事件驱动面板（飞行信息/动力信息）永久不可见；回归用 `python script/build.py test overlay-visibility`。
-- **游戏态 overlay 鼠标穿透**：`setFocusableWindowState(false)` 只防抢焦点，窗口矩形仍会吞鼠标；`OverlayManager.open()` 给游戏态窗口加 `WS_EX_TRANSPARENT`（`ui.util.NativeWindowStyle`，JNA），点击/滚轮才会落到游戏。预览态窗口不走 `open()`，保持可拖拽；`BaseOverlay.run` 异步首次显示由 `componentShown` 兜底，失焦隐藏/恢复无需重设（样式跟随 HWND）。非 Windows no-op
-- **托盘点击防重**：`Application` 用 `AtomicBoolean` CAS 防重复创建 Controller；`Controller.stop()` 清理顺序：关 overlay→退订事件→dispose MainForm→停 Service→存配置
-- **预览过期回调**：`Controller` 用 `AtomicLong previewGeneration` 防切换游戏模式后旧 EDT 回调复活预览 overlay
-- **预览 FM 回退**：预览模式走 `Controller.detectAndIdentify()`——先探测 8111 live 机型，拿不到回退配置的默认飞机，统一交 `FMManager.identify()`；仅 PREVIEW 状态触发
+- 三个线程：Service（算）、EDT（画）、AlertPlayer（放声音）。跨线程只传 Frame；`UIStateBus` 的回调在发布者线程上，碰界面要 `invokeLater`。
+- **退出**：`Service.stop()` 返回后保证不再送出 Frame，之后才能关播放器和记录器。`Controller` 停止后不能再用，回设置界面是新建一个。
+- 注册进 `AlwaysOnTopCoordinator` 的窗口必须在 `dispose()` 里注销，否则对话框关闭时会给已销毁的窗口恢复置顶。对话框用 `dialogWillShow()`/`dialogDidDismiss()` 包住。
+- **鼠标穿透**：`setFocusableWindowState(false)` 只防抢焦点，窗口仍会吞鼠标；游戏态窗口由 `OverlayManager` 统一加 `WS_EX_TRANSPARENT`（`NativeWindowStyle`），预览窗口不加，保持可拖。
+- **托盘防重**：`Application` 用 CAS 防止连点托盘重复创建 Controller。
+- **预览 FM**：先用手头的 FM 立刻显示；后台问一次 8111 正在开什么飞机，问不到就用配置的默认机型，识别后再刷新。
 
 ### GPU 兼容 / DPI / 失焦检测
 
@@ -219,8 +232,8 @@ python script/build.py fmdata-upload
 |------|------|
 | GPU 兼容 | `Launcher`（无 AWT import）在 AWT 加载**前**设 `sun.java2d.*` 属性关硬件加速；状态存 `gpu_compat.properties`（必须早于 ui_layout.cfg 可读，故独立文件）；`gpuCompatibilityMode` 配置键在 SwitchRowRenderer 有特殊处理 |
 | DPI 缩放 | `DPIHelper` 经 `GraphicsConfiguration.getDefaultTransform()` 探测，暴露 `Application.dpiScale`（2.0=200%）与 `logicalWidth/Height`；字体/尺寸计算一律乘 dpiScale，屏幕定位用 logical 尺寸不用 `Toolkit.getScreenSize()`（那是物理像素） |
-| 失焦自动隐藏 | **默认开启**（`autoHideOnFocusLoss`）。`FocusMonitor`(200ms 节流)+`FocusDetector`（Windows: PowerShell 查 `aces` 进程；Linux: xdotool；macOS: AppleScript）；无新线程。**overlay 的 run 循环和热键 toggle 必须尊重 `AlwaysOnTopCoordinator.isOverlaysHidden()`**：BaseOverlay 每 200ms 会 `setVisible(true)` 复活自己，P 键的 FM 拆包面板因此会在失焦隐藏后又被唤出；游戏态 `isPreview` 例外。**`showAllOverlays()` 只能恢复失焦前本来就可见的窗口**（coordinator 用 `previouslyVisibleOverlays` 记录），不能无差别 `setVisible(true)`，否则用户关掉的 FM 拆包面板会在 Alt+Tab 回游戏时闪现一下 |
-| 网络代理 | **代理只作用于 HttpURLConnection（GitHub 更新检查/FM 数据下载），绝不全局生效**。`Launcher` 设 `http(s).proxyHost/Port`，来源优先级 `-D` > `HTTPS_PROXY/HTTP_PROXY` 环境变量（仅终端启动可见，GUI 双击无 shell 环境）> Windows 系统代理注册表（`SystemProxyResolver` 读 `HKCU\...\Internet Settings`，Clash/v2rayN 写这里；支持 `host:port` 与协议列表两种 ProxyServer 形式）。**禁止设 `java.net.useSystemProxies=true`**（1.586 线上回归根因）：JDK 8 裸 Socket（`SocksSocketImpl.connect`）每个连接都查 ProxySelector，系统代理为 `host:port` 简写时 JDK 原生实现把它当 SOCKS 返回 → 连 `127.0.0.1:8111` 都进代理隧道；系统代理分支不检查默认 nonProxyHosts，ProxyOverride 又只做字符串前缀匹配（`127.*` 匹配不到 `127.0.0.1`，只有 `localhost` 命中）。8111 的裸 Socket 一律 `new Socket(Proxy.NO_PROXY)`（OneShotHttp/OtherService/fmCmd），本地流量永不经过代理。**不做端口扫描探测**（用户拍板）：只开本地端口没开系统代理的工具属于用户侧开关没开，不代猜 |
+| 失焦自动隐藏 | **默认开启**（`autoHideOnFocusLoss`）。`FocusMonitor` 每 200ms 查一次前台窗口是不是 `aces` 进程（`WindowsFocusDetector`，JNA），结果交给 `OverlayManager` 参与显隐重算。没有“隐藏前谁可见”的记录，所以切焦再快也不会留下该显示却看不见的窗口；切出游戏后热键不响应 |
+| 网络代理 | **代理只作用于 HttpURLConnection（GitHub 更新检查/FM 数据下载），绝不全局生效**。`Launcher` 设 `http(s).proxyHost/Port`，来源优先级 `-D` > `HTTPS_PROXY/HTTP_PROXY` 环境变量（仅终端启动可见，GUI 双击无 shell 环境）> Windows 系统代理注册表（`SystemProxyResolver` 读 `HKCU\...\Internet Settings`，Clash/v2rayN 写这里；支持 `host:port` 与协议列表两种 ProxyServer 形式）。**禁止设 `java.net.useSystemProxies=true`**（1.586 线上回归根因）：JDK 8 裸 Socket（`SocksSocketImpl.connect`）每个连接都查 ProxySelector，系统代理为 `host:port` 简写时 JDK 原生实现把它当 SOCKS 返回 → 连 `127.0.0.1:8111` 都进代理隧道；系统代理分支不检查默认 nonProxyHosts，ProxyOverride 又只做字符串前缀匹配（`127.*` 匹配不到 `127.0.0.1`，只有 `localhost` 命中）。8111 的裸 Socket 一律 `new Socket(Proxy.NO_PROXY)`（`OneShotHttp`），本地流量永不经过代理。**不做端口扫描探测**（用户拍板）：只开本地端口没开系统代理的工具属于用户侧开关没开，不代猜 |
 
 ### 工具类去向（禁止自写）
 
@@ -233,26 +246,20 @@ python script/build.py fmdata-upload
 | 颜色 | `ColorHelper`（`parseColor` 收 hex `#RRGGBBAA` 或十进制 `R,G,B,A`；存储用十进制保兼容） |
 | 异常 | `ExceptionHelper`（`sleepQuietly`/`logAndContinue`/`closeQuietly`）——禁止空 catch 块 |
 | 日志 | `Logger`（TRACE/DEBUG/INFO/WARN/ERROR，默认 INFO） |
-| UI 样式/滑条/绘图/常量 | `OverlayStyleHelper`/`SliderHelper`/`GraphicsUtil`/`UIConstants`（详见 `src/ui/util/CLAUDE.md`） |
+| 绘图 | `GraphicsUtil`（抗锯齿、画笔、字体度量）、`HudPainter`（描边文字、读数、横竖条），详见 `src/ui/util/CLAUDE.md` |
 | 文件打开/保存框 | `NativeFileDialog`（Windows 用 JNA 调 `IFileOpenDialog`/`IFileSaveDialog`，资源管理器同款；`AWT FileDialog` 是 comdlg32 旧模板，`JFileChooser`/`WebFileChooser` 是 Swing 自绘，都不要直接用。JNA 已在 `dep/`） |
 
-### ConfigProvider 解耦
+### 配置怎么到面板
 
-**Controller 不实现 ConfigProvider**。overlay 组件职责分离：
-
-| 字段 | 用途 |
-|------|------|
-| `config`（`ConfigProvider`） | 配置读写，`init()` 时 `c.getConfigProvider()` 获取 |
-| `controller` | 生命周期/刷新协作（FM 数据统一走 `FMManager.getInstance().current()`） |
-| `overlaySettings` / `hudSettings` | 通过 `init()` 参数传入；位置保存用 `OverlaySettings.saveWindowPosition()` |
-
-禁止运行时从 Controller 取 configService、禁止把 config 强转 Controller（ClassCastException）。
+面板在 `open(config, settings, preview)` 时拿到 `ConfigProvider`（按键读写）和 `OverlaySettings`（本面板的字体、位置、开关），不认识 `Controller`。改配置后 `Controller` 等 200ms 没有新变化，再让受影响的面板 `reinitConfig()`。
 
 ### 常见改动路径
 
-**新增配置开关**：① `ui_layout.cfg` 加 `(item ... :type switch :target "myKey")` → ② `HUDSettings`/`OverlaySettings` 加接口方法 → ③ `ConfigurationService` 实现（`getBool("myKey", def)`）→ ④ 目标 overlay 用配置控制行为 → ⑤ `Controller` 把键加进 `.withInterest()`（WYSIWYG 实时预览）。注意 RowConfig 新字段有强制检查点，见 `src/prog/config/CLAUDE.md`。
+**新增配置开关**：① `ui_layout.cfg` 加 `(item ... :type switch :target "myKey")` → ② `HUDSettings`/`OverlaySettings` 加接口方法 → ③ `ConfigurationService` 实现（`getBool("myKey", def)`）→ ④ 目标 overlay 用配置控制行为 → ⑤ 键加进 `OverlayCatalog` 里该面板的 `.withInterest()`（按前缀匹配）（WYSIWYG 实时预览）。注意 RowConfig 新字段有强制检查点，见 `src/prog/config/CLAUDE.md`。
 
-**新增 overlay**：继承 `BaseOverlay`（列表型）或 `DraggableOverlay`（自绘），实现 `init()`/`initPreview()`/`reinitConfig()`/`dispose()`（**必须**注销 FlightDataBus 与 AlwaysOnTopCoordinator），在 `Controller.registerGameModeOverlays()` 用 `registerWithPreview(...).withInterest(...)` 注册 + ui_layout.cfg 加开关。
+**新增数据**：`Var` 加一项（写清单位和缺失条件）→ `FlightModel` 写入。之后面板、MiniHUD 自定义字段、cfg 条件、告警都能按名字用。
+
+**新增 overlay**：列表型直接用 `FieldOverlay`，自绘继承 `CanvasOverlay` 实现 `reinitConfig()`/`draw()`/`onFrame()` → 在 `OverlayCatalog` 登记一行（开关键 + 配置分组 + 需要刷新预览的键前缀）→ ui_layout.cfg 加开关。
 
 **新增 HUD 原子组件**：实现 `HUDComponent`，尺寸一律基于 `ctx.hudFontSize`（禁硬编码像素），`draw()` 零分配，在 MiniHUD 组件注册表登记类型；不要再做“复合行”类型。详见 `src/ui/component/CLAUDE.md`。
 
@@ -269,7 +276,7 @@ python script/build.py fmdata-upload
 - 出厂默认：**SPD/高度/SEP 标签全关**；Mach 的 `M` 不是“标签”，始终显示。右列按 3.5 行高；旧版默认预览是 `α 20`、`0/100`、数据区不显示襟翼文字但显示 `BRK/GEA`。不要把 SPD、ALT/SEP 标签带进默认布局；导入旧配置时才按旧 `disableHUD*Label` 开关还原标签偏好，表速侧的 SPD 偏好存在 `iasLabel` 属性里。
 - 老用户升级时，旧逐项开关会一次性换算成等价布局；窗口位置/字体/大小等偏好不动；旧开关随后消失。旧版三个标签全关时右列会收窄到 3.5 行高，迁移/默认布局必须按标签状态选几何，不能只改 label 文本。未发布的相对父子布局（V1）会提取标签/可见性偏好后重建为自由画布。
 - MiniHUD 设置页首个组是「功能列表」：用只读 `help` 行逐项列出画布组件，悬浮复用 `:desc`/`:desc-img` 显示说明与旧版示意图；`help` 行不绑配置、不参与 `withInterest`，一行用 `:column 4` 放多个。新增组件时同步补一条。
-- **机场距离面板是普通画布组件**：`MiniHudWidgets` 注册 `airfield` 类型，`AirfieldWidget` 包住 `MiniHudAirfieldPanel`；进入 `miniHudLayout`/`scene`，可选中、拖动、缩放、调图层、撤销与持久化。**不要再为单个面板开 overlay 原生特例**（早期把机场面板放在 `MiniHUDOverlay` 里特殊定位，导致编辑器无法拖动，已改正）。默认布局在内容右侧放一个机场组件；V2 布局加载时由 `MiniHUDOverlay` 一次性补组件并落盘为 V3，V3 文档里用户删除后不会自动重现。机场数据由 `Service` 每 10 个轮询周期从 `/map_obj.json` 解析（`MapObj.parseAirfields` + `resolveAirfields`），归一化坐标 × `/map_info.json` 的 `grid_size` 得米数；**不要用 `cmapmaxsize`（map_max-map_min）代替 `grid_size`**，真机快照两者不相等。只显示跑道 >600m 的机场，blink≠0 或红色系判敌军，按距离升序。`Airfield` 还携带世界方位（箭头方向 = 方位 - 当前航向）和地图网格（与玩家 mapGrid 同一公式）。配置是**机场组件自己的关键设置**（箭头指向/全部或最近/最大显示数量/地图区域/告警距离/友军颜色/敌军颜色），在 MiniHUD 设置页「组件设置」里按组件实例调整；旧全局键 `miniHudAirfield*` 由 `ConfigManager.seedAirfieldSettings()` 在升级合并时一次性写进布局文档，**不要再加回全局配置键**。**只有敌军机场会告警**，告警时文字颜色不变、整行琥珀色方框按 400ms 闪烁。设置页/编辑器都通过 `miniHudLayout` 配置事件刷新 overlay；设置页自己的写入走 `markUiWrite`，不会因此重建整页。阵亡/观战/过渡帧没有 Player 图标或玩家非活动时，`Service` 清空机场列表——地图此时仍会返回整图机场，坐标不可信；阵亡判定统一走公共 `MapObj.isPlayerDead(json[, loc])`（无 Player 图标或坐标越界），不要在调用方重复实现。死亡检测要先于 `formatDataAsStrings()` 清空，否则本帧事件会把旧列表推给 EDT。机场行数/宽度变化时组件首选尺寸变化，EDT 用 `scene.syncPreferredSizes()` 触发重新适配（拖动中冻结）。
+- **机场距离面板是普通画布组件**：`MiniHudWidgets` 注册 `airfield` 类型，`AirfieldWidget` 包住 `MiniHudAirfieldPanel`；进入 `miniHudLayout`/`scene`，可选中、拖动、缩放、调图层、撤销与持久化。**不要再为单个面板开 overlay 原生特例**（早期把机场面板放在 `MiniHUDOverlay` 里特殊定位，导致编辑器无法拖动，已改正）。默认布局在内容右侧放一个机场组件；V2 布局加载时由 `MiniHUDOverlay` 一次性补组件并落盘为 V3，V3 文档里用户删除后不会自动重现。机场数据每 10 个轮询周期从 `/map_obj.json` 解析（`MapView.airfields`），随 `Frame.airfields` 送到组件，归一化坐标 × `/map_info.json` 的 `grid_size` 得米数；**不要用 `cmapmaxsize`（map_max-map_min）代替 `grid_size`**，真机快照两者不相等。只显示跑道 >600m 的机场，blink≠0 或红色系判敌军，按距离升序。`Airfield` 还携带世界方位（箭头方向 = 方位 - 当前航向）和地图网格（与玩家 mapGrid 同一公式）。配置是**机场组件自己的关键设置**（箭头指向/全部或最近/最大显示数量/地图区域/告警距离/友军颜色/敌军颜色），在 MiniHUD 设置页「组件设置」里按组件实例调整；旧全局键 `miniHudAirfield*` 由 `ConfigManager.seedAirfieldSettings()` 在升级合并时一次性写进布局文档，**不要再加回全局配置键**。**只有敌军机场会告警**，告警时文字颜色不变、整行琥珀色方框按 400ms 闪烁。设置页/编辑器都通过 `miniHudLayout` 配置事件刷新 overlay；设置页自己的写入走 `markUiWrite`，不会因此重建整页。只有 `FLYING` 的 Frame 带机场——阵亡/观战时地图仍会返回整图机场，但已没有参照位置。机场行数/宽度变化时组件首选尺寸变化，EDT 用 `scene.syncPreferredSizes()` 触发重新适配（拖动中冻结）。
 - 改渲染/布局后先用离屏快照 + 基线对比确认（工具在本地 `build/`，不进 git），不要只看编译，也不要把效果验证全推给测试同学。
 
 ### 子模块文档
@@ -282,6 +289,6 @@ python script/build.py fmdata-upload
 | UI 工具 | [`src/ui/util/CLAUDE.md`](src/ui/util/CLAUDE.md) |
 | Overlay 开发 | [`src/ui/overlay/CLAUDE.md`](src/ui/overlay/CLAUDE.md) |
 | HUD 布局引擎 | [`src/ui/layout/CLAUDE.md`](src/ui/layout/CLAUDE.md) |
-| UI 模型 / TelemetrySource | [`src/ui/model/CLAUDE.md`](src/ui/model/CLAUDE.md) |
+| 数据字段的格式化 | [`src/ui/model/CLAUDE.md`](src/ui/model/CLAUDE.md) |
 | HUD 组件 | [`src/ui/component/CLAUDE.md`](src/ui/component/CLAUDE.md) |
 | FM 对比规则 | [`src/ui/window/comparison/CLAUDE.md`](src/ui/window/comparison/CLAUDE.md) |

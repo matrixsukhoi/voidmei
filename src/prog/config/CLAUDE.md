@@ -35,12 +35,12 @@ ui_layout.cfg (S 表达式 DSL) → ConfigLoader/SExpParser → GroupConfig/RowC
 |------|------|------|
 | `:visible-when` | 条件隐藏整行 | `(and (not (isJetEngine)) (> value 0))` |
 | `:na-when` | 条件显示 "-"（不隐藏） | `(> value 9999)` |
-| `:unit-source` / `:precision-source` | 指向 TelemetrySource 方法名，每帧动态取单位/精度（公制/英制切换用） | `:unit-source "getManifoldPressureDisplayUnit"` |
+| `:unit-source` / `:precision-source` | 按当前机型动态取单位/精度（公制/英制切换用） | `:unit-source "getManifoldPressureDisplayUnit"` |
 | `:unit` / `:precision` | 静态值（也是 preview 模式缺省） | `:unit "Ata" :precision 2` |
 
-**visible-when 表达式**：方法调用 `(isJetEngine)` `(isPropEngine)` `(isPistonEngine)` `(isTurbopropEngine)` `(hasWep)` `(isEngineCheckDone)`；比较 `(> value N)` `(>= <= = !=)`（`= 带万分之一容差`）；逻辑 `(not)` `(and)` `(or)`。preview（TelemetrySource 为 null）时方法调用一律返回 true。`:hide-when-zero` 已废弃，用 `:visible-when (> value 0)` 替代。无 `:visible-when` 的字段恒可见（不从 isXXXValid 自动推断，防意外隐藏）。
+**visible-when 表达式**：方法调用 `(isJetEngine)` `(isPropEngine)` `(isPistonEngine)` `(isTurbopropEngine)` `(hasWep)` `(isEngineCheckDone)`；比较 `(> value N)` `(>= <= = !=)`（`= 带万分之一容差`）；逻辑 `(not)` `(and)` `(or)`。实现在 `prog.frame.Condition`，加载时编译一次；写错的条件记一次错误日志并按成立处理。预览没有数据，不判断条件，全部显示。缺失值参与的比较一律不成立。`:hide-when-zero` 已废弃，用 `:visible-when (> value 0)` 替代。无 `:visible-when` 的字段恒可见（不从 isXXXValid 自动推断，防意外隐藏）。
 
-动态绑定实现链：`ui_layout.cfg` 的 `:unit-source`/`:precision-source` → overlay（如 `PowerInfoOverlay.bindDynamicFields`）经 `ReflectBinder` 建 supplier → `FieldManager.bind` → `FieldOverlay.onFlightData()` 每帧调用更新。
+`:target` 是变量名（`prog.frame.Var`，兼容 `getXxx` 旧名），可带发动机编号和常数倍率：`engineThrust[2]`、`getWingSweep * 100`。名字写错会记错误日志，该行显示 "-"。
 
 ## 添加新配置项（五步）
 
@@ -48,7 +48,7 @@ ui_layout.cfg (S 表达式 DSL) → ConfigLoader/SExpParser → GroupConfig/RowC
 2. `HUDSettings`/`OverlaySettings` 加接口方法
 3. `ConfigurationService` 内部 Impl 实现（key 与 `:target` 一致）
 4. 目标 overlay/组件用配置控制行为
-5. `Controller` 把 key 加进对应 overlay 的 `.withInterest()`（WYSIWYG 预览刷新）
+5. 把 key 加进 `OverlayCatalog` 里该面板的 `.withInterest()`（按前缀匹配，预览才会刷新）
 
 ## MiniHUD 自由画布存储
 
@@ -69,7 +69,7 @@ ui_layout.cfg (S 表达式 DSL) → ConfigLoader/SExpParser → GroupConfig/RowC
 
 ## WYSIWYG 预览链
 
-`setConfig(key)` → `UIStateBus.publish(CONFIG_CHANGED, key)` → Controller（仅 PREVIEW 态）→ `OverlayManager.refreshPreviews(key)` → 匹配 interest → `reinitConfig()`。
+`setConfig(key)` → `UIStateBus` 的 `CONFIG_CHANGED` → `Controller` 等 200ms 没有新变化 → `OverlayManager.preview(changedKeys)` → 受影响的面板 `reinitConfig()`。
 
 ## 注意事项
 
