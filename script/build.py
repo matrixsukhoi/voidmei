@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -209,44 +210,50 @@ def cmd_test(suite="all"):
     run(["javac", "-encoding", "UTF-8", "-d", "bin", "-classpath", "bin"] + tests)
 
     passed = failed = 0
+    jobs = []  # (label, cls, extra_args); 套件互不依赖, 攒齐后并行跑
 
     def run_one(label, cls, extra_args=()):
+        jobs.append((label, cls, list(extra_args)))
+
+    def flush_jobs():
         nonlocal passed, failed
-        print("Running %s ..." % label)
         # classpath 与生产一致 (bin + dep): 套件引用链可能触达第三方库类
         cp = os.pathsep.join(["bin", "dep/*"])
-        r = subprocess.run(["java", "-classpath", cp, cls] + list(extra_args), capture_output=True)
-        if r.returncode == 0:
-            print("%s: PASSED" % label)
-            passed += 1
-        else:
-            print("%s: FAILED" % label, file=sys.stderr)
-            # 失败时透传测试输出 (断言明细) —— 吞掉输出会导致 CI 失败无从诊断
-            out = r.stdout.decode("utf-8", errors="replace")
-            errout = r.stderr.decode("utf-8", errors="replace")
-            if out.strip():
-                print(out, end="" if out.endswith("\n") else "\n")
-            if errout.strip():
-                print(errout, file=sys.stderr, end="" if errout.endswith("\n") else "\n")
-            failed += 1
+
+        def launch(job):
+            return subprocess.run(["java", "-classpath", cp, job[1]] + job[2], capture_output=True)
+
+        # 并行度封顶 4: fm-all / fuzz 各自吃满一个核, 再多只会互相拖慢
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+            for (label, _, _), r in zip(jobs, pool.map(launch, jobs)):
+                if r.returncode == 0:
+                    print("%s: PASSED" % label)
+                    passed += 1
+                    continue
+                print("%s: FAILED" % label, file=sys.stderr)
+                # 失败时透传测试输出 (断言明细) —— 吞掉输出会导致 CI 失败无从诊断
+                for data, stream in ((r.stdout, sys.stdout), (r.stderr, sys.stderr)):
+                    text = data.decode("utf-8", errors="replace")
+                    if text.strip():
+                        print(text, file=stream, end="" if text.endswith("\n") else "\n")
+                failed += 1
 
     def run_fm_test(label, cls, plane):
         # 真机 FM 验证: 文件取自项目内 data/ (自己解包的 fmdata), 缺失则跳过 (不计失败)
-        nonlocal passed, failed
+        fm_root = DATA / "aces" / "gamedata" / "flightmodels"
         if plane == "*":
-            # 遍历模式 (TestFMAllBoundaries): 测试类自己扫描 fm/ 目录, 只检查目录存在
-            if not (DATA / "aces" / "gamedata" / "flightmodels" / "fm").is_dir():
+            # 遍历模式: 测试类自己扫描 fm/ 目录, 只检查目录存在
+            if not (fm_root / "fm").is_dir():
                 warn("跳过 %s: 项目内 data/ 缺少 fmdata (先运行 python script/build.py fmdata)" % label)
                 return
             run_one(label, cls)
             return
-        fm_root = DATA / "aces" / "gamedata" / "flightmodels"
         central = fm_root / (plane + ".blkx")
         fmfile = fm_root / "fm" / (plane + ".blkx")
         if not (central.is_file() and fmfile.is_file()):
             warn("跳过 %s: 项目内 data/ 缺少 %s 的 FM 文件 (先运行 python script/build.py fmdata)" % (label, plane))
             return
-        run_one(label, cls, ["--central", central, "--fm", fmfile])
+        run_one(label, cls, ["--central", str(central), "--fm", str(fmfile)])
 
     def run_e2e_suite():
         """端到端套件: 核心场景 (正常 / FM 缺失), 复用 e2e_fm.sh 全套编排
@@ -304,6 +311,7 @@ def cmd_test(suite="all"):
         err("未知测试套件: %s (可选: all/e2e/%s/%s)" % (
             suite, "/".join(s[0] for s in SUITES), "/".join(sorted(FM_SUITES))))
         sys.exit(1)
+    flush_jobs()
 
     print("")
     print("Test suites passed: %d  failed: %d" % (passed, failed))
